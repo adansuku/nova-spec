@@ -173,20 +173,17 @@ The forge CLI for your repo isn't installed.
 
 **Fix**: install it ([gh](https://cli.github.com/), [glab](https://gitlab.com/gitlab-org/cli)) and authenticate. Or set `forge.type: none` in config and push manually.
 
-### Jira returns 400 on the "Code Review" transition
+### Jira returns 400 on the "In Progress" transition
 
-The `transitions.on_pr` ID is wrong for the current ticket state.
+The `transitions.in_progress` ID is wrong for the current ticket state.
 
 **Fix**:
 ```bash
 npx nova-spec jira transitions <TICKET-KEY>
 ```
-Pick the transition that takes the ticket to your "Code Review" (or
-equivalent) column. Update `jira.transitions.on_pr` in config.
+Pick the transition that takes the ticket to your "In Progress" column. Update `jira.transitions.in_progress` in config.
 
-Note: the transition must be **available from the current ticket status**. If the ticket is in "Backlog", "Code Review" might not be reachable directly — your workflow may require it to pass through "In Progress" first.
-
-> nova-spec does NOT move the ticket to Done. The Done transition is owned by Jira's native forge integration on PR merge. See [Integrations → Jira](integrations/jira.md).
+> nova-spec only manages the "start" transition (assign + In Progress in `/nova-start`). All other Jira state changes are yours to handle manually.
 
 ### Superseded decision still at root
 
@@ -201,11 +198,15 @@ git mv context/decisions/<X>.md context/decisions/archived/<X>.md
 
 ### Reviewer asked for changes — how do I respond?
 
-**Fix**: use [`/nova-rework`](flow/nova-rework.md). It fetches PR comments via `gh` / `glab`, generates a `## Review fixes (round N)` section in `tasks.md`, executes the fixes one by one, commits, and pushes to the existing branch. The PR updates automatically.
+The review loop is:
 
 ```text
-/nova-rework
+/nova-rework   → apply fixes
+/nova-review   → verify ✓
+/nova-wrap     → commit + push (detects PR exists, no new PR)
 ```
+
+[`/nova-rework`](flow/nova-rework.md) fetches PR comments via `gh` / `glab`, generates a `## Review fixes (round N)` section in `tasks.md`, and executes the fixes. Then `/nova-review` verifies them and `/nova-wrap` commits and pushes.
 
 Or pass the feedback inline if `gh` / `glab` isn't auth'd:
 
@@ -213,16 +214,9 @@ Or pass the feedback inline if `gh` / `glab` isn't auth'd:
 /nova-rework "usar Result<T,E> en lugar de throw, y añadir test para email vacío"
 ```
 
-### Don't re-run `/nova-wrap` after review changes
+### `/nova-wrap` behaviour when PR already exists
 
-`/nova-wrap` creates a PR. If you run it again with the PR already open, it tries to create a SECOND PR. Use `/nova-rework` instead.
-
-### Jira ticket stuck in "Code Review" after merge
-
-Your Jira workspace doesn't have the GitHub / GitLab integration set up. Two options:
-
-1. Set up the integration once at the Jira admin level (free Atlassian app). After that, every merge auto-transitions to Done.
-2. Move the ticket to Done manually after merge. nova-spec's job ends at "PR mergeable".
+`/nova-wrap` detects the existing PR and skips straight to commit + push. It does **not** create a second PR.
 
 ## Bootstrap
 

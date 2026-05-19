@@ -2,18 +2,18 @@
 name: jira-integration
 description: >
   Single skill for ALL Jira operations — both automatic (used by /nova-start to fetch
-  tickets, by /nova-wrap to transition them) and user-invoked. Reads tickets, improves
-  vague tickets with interactive questions, lists open tickets, adds comments, transitions.
-  Framework operations always use the deterministic `npx nova-spec jira` CLI (token never
-  in shell history). Richer agentic operations use the same CLI when available and curl
-  for the rest. Use /jira to start an interactive session.
+  tickets, assign them, and move them to In Progress) and user-invoked. Reads tickets,
+  improves vague tickets with interactive questions, lists open tickets, adds comments,
+  transitions. Framework operations always use the deterministic `npx nova-spec jira` CLI
+  (token never in shell history). Richer agentic operations use the same CLI when available
+  and curl for the rest. Use /jira to start an interactive session.
 ---
 
 # Jira Integration
 
 One skill, two modes of use:
 
-1. **Framework mode** (automatic) — `/nova-start` and `/nova-wrap` invoke this skill behind the scenes to fetch ticket data and transition tickets. You don't call anything; the framework does.
+1. **Framework mode** (automatic) — `/nova-start` invokes this skill behind the scenes to fetch ticket data, assign it to the current user, and move it to "In Progress". You don't call anything; the framework does.
 2. **User mode** (interactive) — when you want to manually read, improve, list, or comment on tickets, invoke `/jira <action>`.
 
 Both modes share the same underlying CLI (`npx nova-spec jira ...`) so credentials stay inside the Node process — never on the command line, never in shell history.
@@ -67,16 +67,18 @@ Exit codes:
 | 404 | Ticket not found — check project prefix |
 | 1/2 | Network, parse, or usage error |
 
-### From `/nova-wrap`
+### From `/nova-start` (assign + transition)
 
-The flow calls:
+After fetching the ticket, the flow also calls:
 
 ```bash
-npx nova-spec jira transitions <TICKET-KEY>     # discover IDs
-npx nova-spec jira transition <TICKET-KEY> <ID> # apply
+npx nova-spec jira assign <TICKET-KEY> me                          # assign to current user
+npx nova-spec jira transition <TICKET-KEY> <in_progress-id>        # move to In Progress
 ```
 
-The transition ID comes from `config.yml → jira.transitions.on_pr` (which moves the ticket to "Code Review"). The framework reads it; the skill executes it.
+The transition ID comes from `config.yml → jira.transitions.in_progress`. If the key is
+missing, the framework lists available transitions and asks the user which one means
+"In Progress", then persists the chosen ID in `novaspec/config.yml`.
 
 ---
 

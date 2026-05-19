@@ -35,17 +35,15 @@ jira:
   email: you@example.com                       # the email tied to the token
   token: ${JIRA_API_TOKEN}                     # env-var reference
 
-  done_transition_id: "21"                     # legacy, kept for compatibility
+  token: ${JIRA_API_TOKEN}                     # env-var reference
 
   transitions:
-    on_pr: "21"                                # used by /nova-wrap → "Code Review"
-    done:  "21"                                # legacy; nova-spec does NOT move
-                                               # to Done (see below)
+    in_progress: "31"                          # used by /nova-start → "In Progress"
 ```
 
 If you ran `npx nova-spec init` and chose Jira, this is generated for you.
 
-### 4. Discover the right `on_pr` (Code Review) transition
+### 4. Discover the right `in_progress` transition ID
 
 Workflow transition IDs are workflow-specific. Run:
 
@@ -53,30 +51,14 @@ Workflow transition IDs are workflow-specific. Run:
 npx nova-spec jira transitions PROJ-1
 ```
 
-This prints every transition reachable from the current status of `PROJ-1`. Pick the one that takes the ticket to your **"Code Review"** column (sometimes named "In Review", "Review", "Pull Request Open", etc.) and put its ID in `transitions.on_pr`.
+This prints every transition reachable from the current status of `PROJ-1`. Pick the one that takes the ticket to your **"In Progress"** column (sometimes named "Doing", "En progreso", "Active", etc.) and put its ID in `transitions.in_progress`.
 
-The installer offers to do this interactively at the end of `init` if `JIRA_API_TOKEN` is in your env.
+If the key is missing when `/nova-start` runs, the framework lists available transitions and asks you which one to use, then persists the chosen ID in `novaspec/config.yml` automatically.
 
-### Important: nova-spec does NOT move the ticket to Done
+### Important: nova-spec only manages the "start" transition
 
-`/nova-wrap` moves the ticket to **"Code Review"** when the PR opens. It
-**never** moves it to Done. The Done transition is owned by Jira's
-native forge integration:
-
-```text
-You merge the PR  →  GitHub / GitLab notifies Jira (because the PR
-                     mentions the ticket key in its branch name)
-                  →  Jira moves the ticket to Done automatically
-```
-
-This integration is a standard feature of Atlassian's **Jira+GitHub** /
-**Jira+GitLab** apps. It's set up once at the workspace level (Jira
-admin → Apps → connect to your GitHub org or GitLab group), not per
-project.
-
-**If your workspace doesn't have it set up**, the ticket stays in
-"Code Review" after the PR merges. Someone moves it to Done manually.
-That's fine — the framework's job ends at "PR is mergeable".
+`/nova-start` moves the ticket to **"In Progress"** and assigns it to you.
+After that, ticket state is yours to manage — nova-spec does not touch Jira again.
 
 ## The skill: two modes in one
 
@@ -90,11 +72,14 @@ The framework's slash commands invoke the deterministic CLI behind the scenes. T
 # Read a ticket (used by /nova-start)
 npx nova-spec jira get PROJ-42
 
+# Assign ticket to current user (used by /nova-start)
+npx nova-spec jira assign PROJ-42 me
+
 # List available transitions for a ticket
 npx nova-spec jira transitions PROJ-42
 
-# Transition a ticket (used by /nova-wrap → "Code Review")
-npx nova-spec jira transition PROJ-42 21
+# Transition a ticket to In Progress (used by /nova-start)
+npx nova-spec jira transition PROJ-42 31
 ```
 
 Output is JSON. Exit codes are deterministic:
@@ -146,8 +131,7 @@ This split keeps the framework's flow as the canonical path for new work and the
 
 | Command | Operation |
 |---|---|
-| `/nova-start <TICKET>` | `jira get <TICKET>` (auto, via CLI) |
-| `/nova-wrap` | `jira transition <TICKET> <transitions.on_pr>` → "Code Review" (auto) |
+| `/nova-start <TICKET>` | `jira get <TICKET>` + `jira assign me` + `jira transition <in_progress>` (auto) |
 | `/jira show <TICKET>` | `jira get` + formatted output |
 | `/jira list` | curl to `/rest/api/3/search` with `assignee=currentUser()` |
 | `/jira improve <TICKET>` | `jira get` + interactive Q&A + PUT description |
@@ -173,15 +157,15 @@ The ticket doesn't exist, or the project prefix in `config.yml` is wrong.
 
 ### `Jira returned 400 on transition`
 
-The transition ID is wrong for the current ticket state.
+The `transitions.in_progress` ID is wrong for the current ticket state.
 
-**Fix**: the ticket must be in a status that can transition to Done. Move it to "In Review" (or whatever your workflow expects) first, or update `transitions.done` to point at a different transition. Run `npx nova-spec jira transitions PROJ-42` to see what's currently available.
+**Fix**: run `npx nova-spec jira transitions PROJ-42` to see what's currently available. Update `jira.transitions.in_progress` in `novaspec/config.yml` with the correct ID.
 
 ### `Couldn't reach Jira`
 
 VPN, firewall, DNS, or your org blocks API access from your network.
 
-**Fix**: nova-spec falls back to manual paste in `/nova-start` when this happens. For `/nova-wrap`, the ticket simply doesn't get auto-closed — you'd close it by hand.
+**Fix**: nova-spec falls back to manual paste in `/nova-start` when this happens. The assign and transition steps are skipped — move the ticket manually in Jira.
 
 ### Token visible in command output
 

@@ -34,9 +34,8 @@ jira:
   project: PROJ
   email: you@example.com
   token: ${JIRA_API_TOKEN}
-  done_transition_id: "41"
   transitions:
-    done: "41"
+    in_progress: "31"   # used by /nova-start → "In Progress"
 ```
 
 ## `branch:`
@@ -71,8 +70,8 @@ Switch between Jira fetch and free-form paste in `/nova-start`.
 
 | Value | Behavior |
 |---|---|
-| `jira` | `/nova-start <KEY>` validates regex `[A-Z][A-Z0-9]+-[0-9]+`, calls `npx nova-spec jira get`. `/nova-wrap` transitions to Done. |
-| `none` | No format check, no API call. `/nova-start` asks you to paste content. `/nova-wrap` skips Jira close. |
+| `jira` | `/nova-start <KEY>` validates regex `[A-Z][A-Z0-9]+-[0-9]+`, calls `npx nova-spec jira get`, assigns the ticket, and moves it to "In Progress". |
+| `none` | No format check, no API call. `/nova-start` asks you to paste content. |
 
 If the key is missing, behavior defaults to `jira` for backward compat with installs from before this key existed.
 
@@ -89,10 +88,9 @@ Required when `ticket_system: jira`. Ignored otherwise.
 | `jira.project` | — | Default project key. Used for the `<TICKET>` regex anchor and listing endpoints. |
 | `jira.email` | — | The email tied to your API token. |
 | `jira.token` | `${JIRA_API_TOKEN}` | Reference to env var. The CLI resolves `${VAR}` at call time. Never inline the actual token. |
-| `jira.done_transition_id` | `"41"` | Legacy flat key — still respected for backward compat. |
-| `jira.transitions.done` | same as legacy | Structured form. `/nova-wrap` reads this first, falls back to `jira.done_transition_id`. |
+| `jira.transitions.in_progress` | — | Transition ID for "In Progress". Used by `/nova-start`. If missing, the framework lists available transitions and asks you to pick one, then persists it. |
 
-Discover the right `transitions.done` ID with:
+Discover the right `transitions.in_progress` ID with:
 
 ```bash
 npx nova-spec jira transitions <some-existing-ticket-key>
@@ -113,7 +111,7 @@ When config-yml schema evolves between nova-spec versions, `lib/migrate-config.j
 | Migration | Detects | Applies |
 |---|---|---|
 | `add-forge-section` | `forge:` missing | Appends a `forge:` block with `type: auto`, `cli: auto` |
-| `rename-done-transition-id` | `done_transition_id:` present, `transitions:` missing | Adds `transitions.done` mirror, keeps the legacy key |
+| `rename-done-transition-id` | `done_transition_id:` present, `transitions:` missing | Adds `transitions.in_progress` placeholder, removes legacy keys |
 
 You don't have to do anything — they run automatically. See [Architecture → Sync internals](../architecture/sync-internals.md).
 

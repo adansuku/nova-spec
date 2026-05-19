@@ -1,5 +1,5 @@
 ---
-description: Closes the ticket — updates architectural memory, archives the spec, commits, opens the PR/MR, and transitions Jira.
+description: Closes the ticket — updates architectural memory, commits, opens the PR/MR, archives the spec.
 ---
 
 # /nova-wrap
@@ -10,20 +10,33 @@ The step that makes nova-spec **learn**. Without it, the system has no memory an
 /nova-wrap
 ```
 
-## What it does, in order
+## Modes
+
+`/nova-wrap` detects whether a PR already exists on the current branch and behaves accordingly:
+
+- **No PR** → full first-wrap flow (memory + commit + PR + archive).
+- **PR exists** → rework-round flow (optional new decision + commit + push).
+
+## What it does — first wrap (no PR)
 
 1. **Detects architectural decisions** — if a real choice was made with an alternative and trade-off, invokes the [`write-decision` skill](../architecture/memory-model.md). The skill creates `context/decisions/<concept>.md` and, if it supersedes an old decision, includes `> Supersedes: <old>.md` and runs `git mv context/decisions/<old>.md context/decisions/archived/<old>.md`.
 2. **Updates services** — for each modified service whose **public interface** changed, invokes [`update-service-context`](../architecture/memory-model.md) to rewrite `context/services/<svc>.md` (≤80 lines, replace, never accumulate).
 3. **Captures gotchas** — asks if anything counterintuitive emerged that another developer would rediscover. If yes, adds `context/gotchas/<concept>.md`. Default: don't write — most tickets don't generate a gotcha.
-4. **Archives the spec** — moves `context/changes/active/<TICKET>/` → `context/changes/archive/<TICKET>/`.
-5. **Commits** — uses `novaspec/templates/commit.md` as the format. Proposes splitting into logical commits if the change is large.
-6. **Opens the PR / MR** — builds the command via the forge abstraction:
+4. **Commits** — uses `novaspec/templates/commit.md` as the format. Proposes splitting into logical commits if the change is large.
+5. **Opens the PR / MR** — builds the command via the forge abstraction:
    ```bash
    npx nova-spec forge pr-command "<title>" "<body>" "<base>"
    ```
    This emits `gh pr create ...` for GitHub or `glab mr create ...` for GitLab depending on `forge.type` in `config.yml` (or auto-detection from `git remote`). Title format is `<TICKET-ID>: <title>`. Body uses `novaspec/templates/pr-body.md`.
-7. **Closes the Jira ticket** — if `jira.skill` is set, transitions the ticket to "Done" using `jira.transitions.done` (or the legacy `jira.done_transition_id`).
-8. **Prints the final summary** with all artifacts.
+6. **Archives the spec** — moves `context/changes/active/<TICKET>/` → `context/changes/archive/<TICKET>/`.
+7. **Prints the final summary** with all artifacts.
+
+## What it does — rework round (PR exists)
+
+1. Quick check for any new architectural decision introduced during the rework.
+2. **Commits** — one commit per round (`review(<scope>): address round <N> feedback`).
+3. **Pushes** to the existing branch — the open PR updates automatically.
+4. Prints a short round summary.
 
 ## Guardrails
 
@@ -70,12 +83,11 @@ If you say "no" to all three prompts, `/nova-wrap` warns: *"we're closing withou
 | Archived spec | `context/changes/archive/<TICKET>/` |
 | Commit(s) | On the ticket branch |
 | PR / MR | On GitHub / GitLab |
-| Jira ticket | Transitioned to "Done" |
 
 ## Final summary
 
 ```text
-## Ticket PROJ-42 closed
+## Ticket PROJ-42 ready for review
 
 - Spec archived: context/changes/archive/PROJ-42/
 - Decisions created: throttling-strategy.md
@@ -83,7 +95,6 @@ If you say "no" to all three prompts, `/nova-wrap` warns: *"we're closing withou
 - Services updated: auth-api
 - Commits: 3
 - PR: https://github.com/your/repo/pull/123
-- Jira: PROJ-42 → Done ✓
 ```
 
 ## Errors you may see
@@ -92,7 +103,6 @@ If you say "no" to all three prompts, `/nova-wrap` warns: *"we're closing withou
 |---|---|---|
 | `✗ Review not approved` | `review.md` missing the `✓ Ready for /nova-wrap` line | Run `/nova-review` until verdict is `✓` |
 | `gh: command not found` / `glab: command not found` | Forge CLI not installed | Install [`gh`](https://cli.github.com/) or [`glab`](https://gitlab.com/gitlab-org/cli); the command falls back to `git push` + URL |
-| Jira returns 400 on transition | Wrong `transitions.on_pr` ID for your workflow | Run `npx nova-spec jira transitions PROJ-42` to list reachable transitions, update `config.yml` |
 | Superseded decision still at root | Forgot the `git mv` to `archived/` | The guardrail blocks; move with `git mv` |
 
 ## Customizing it
@@ -100,18 +110,19 @@ If you say "no" to all three prompts, `/nova-wrap` warns: *"we're closing withou
 * PR / MR body → edit `novaspec/templates/pr-body.md`.
 * Commit format → edit `novaspec/templates/commit.md`.
 * When to write a decision (e.g. require one for `architecture` tickets) → edit step 1 of `novaspec/commands/nova-wrap.md`.
-* Different Jira "Code Review" transition → `config.yml` → `jira.transitions.on_pr`.
 * Switch forge → `config.yml` → `forge.type` (`github` / `gitlab` / `auto` / `none`).
 
 ## After /nova-wrap — handling review feedback
 
-When a reviewer requests changes on the open PR, do **not** re-run
-`/nova-wrap`. Use [`/nova-rework`](nova-rework.md) instead — it fetches
-the comments, generates tasks under `## Review fixes (round N)` in
-`tasks.md`, executes them, and pushes a single commit per round. The PR
-updates automatically; the Jira ticket stays in "Code Review".
+The review cycle loops through these commands until the PR is approved:
 
-When the reviewer approves and merges the PR, Jira moves the ticket to
-Done automatically (via its native forge integration). The framework's
-job ends at "PR is mergeable" — Done is owned by the forge integration,
-not nova-spec.
+```text
+loop (while reviewer requests changes):
+  /nova-rework   → apply fixes
+  /nova-review   → verify ✓
+  /nova-wrap     → commit + push (detects PR exists, no new PR)
+```
+
+[`/nova-rework`](nova-rework.md) fetches the PR comments, generates tasks under
+`## Review fixes (round N)` in `tasks.md`, and executes them. Then `/nova-review`
+verifies the result, and `/nova-wrap` commits and pushes the round.

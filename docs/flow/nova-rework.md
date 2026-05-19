@@ -4,11 +4,10 @@ description: Apply review changes after /nova-wrap — second (and later) rounds
 
 # /nova-rework
 
-After `/nova-wrap` you have a PR open and the Jira ticket sits in
-**"Code Review"**. The reviewer reads your code and leaves comments
-asking for changes. `/nova-rework` is the command that handles that
-round of changes coherently — fetches feedback, generates tasks,
-executes, commits, pushes. The PR updates automatically.
+After `/nova-wrap` you have a PR open. The reviewer reads your code and
+leaves comments asking for changes. `/nova-rework` handles that round of
+changes coherently — fetches feedback, generates tasks, executes them.
+Then you run `/nova-review` to verify and `/nova-wrap` to commit and push.
 
 ```text
 /nova-rework
@@ -28,13 +27,12 @@ that's fragile and easy to mishandle. `/nova-rework`:
 - Translates each actionable comment into a task in a new `## Review fixes (round N)` section
 - Executes the new tasks with the same self-check discipline as `/nova-build`
 - Re-runs deterministic checks (`review-checks.sh`)
-- Commits with a `review:` subject and pushes — **no new PR**
 
 ## What it doesn't do
 
-- **Doesn't move the Jira ticket.** Stays in "Code Review". Jira moves it to Done when the PR merges, via its native forge integration.
-- **Doesn't create a new PR.** Push to the existing branch updates the open PR automatically.
-- **Doesn't re-run `/nova-wrap`.** The memory step (decisions / services / gotchas) was already done.
+- **Doesn't commit or push.** Run `/nova-review` then `/nova-wrap` — wrap detects the existing PR and only commits + pushes.
+- **Doesn't create a new PR.** `/nova-wrap` pushes to the existing branch, which updates the PR automatically.
+- **Doesn't touch Jira.** Ticket state is managed manually after `/nova-start` sets it to "In Progress".
 
 ## Typical session
 
@@ -55,18 +53,19 @@ Proceed? (y/n)
 [executes tasks, marks [x] one by one]
 [runs review-checks.sh — passes]
 
-Commit message:
-  review(auth): address round 1 feedback from @alice, @bob
-
-[pushes to existing branch]
-
-## Round 1 applied
+## Round 1 ready
 - Comments addressed: 3
 - Files touched: src/auth/validate.ts, src/auth/validate.test.ts, src/auth/index.ts
 - Deterministic checks: ✓
-- Commit: abc1234 review(auth): address round 1 feedback from @alice, @bob
-- Pushed to: feature/PROJ-42-validate-auth
-- PR: https://github.com/your/repo/pull/123 (waiting for re-review)
+
+Next: run /nova-review to verify, then /nova-wrap to commit and push.
+
+> /nova-review  →  ✓
+
+> /nova-wrap    →  detects PR exists → commits + pushes
+  Commit: abc1234 review(auth): address round 1 feedback from @alice, @bob
+  Pushed to: feature/PROJ-42-validate-auth
+  PR: https://github.com/your/repo/pull/123 (waiting for re-review)
 ```
 
 ## Multiple rounds
@@ -100,16 +99,11 @@ through PR comments.
 
 ## When the reviewer is satisfied
 
-You don't do anything special. When they approve and merge the PR:
+You don't do anything special. When they approve and merge the PR, the merge
+commit lands on `main` (or your `branch.base`) and **you're done with the ticket.**
 
-1. GitHub / GitLab notifies Jira (standard integration)
-2. Jira moves the ticket to Done
-3. The merge commit lands on `main` (or your `branch.base`)
-4. **You're done with the ticket.**
-
-If your workspace doesn't have the Jira ↔ forge integration set up, the
-ticket stays in "Code Review" until someone moves it manually. That's
-fine — the framework's job ended at "PR is mergeable".
+Jira state after that is yours to manage — move it to Done manually or via your
+team's forge integration.
 
 ## Errors you may see
 

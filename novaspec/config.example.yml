@@ -19,6 +19,15 @@ forge:
   type: auto            # auto | github | gitlab | none
   cli: auto             # auto | gh | glab
 
+# Fill only the section that matches your forge (leave the other empty or remove it)
+
+gitlab:
+  host: https://your-gitlab-instance.com   # or https://gitlab.com
+  token: ${GITLAB_TOKEN}                   # /-/user_settings/personal_access_tokens
+
+github:
+  token: ${GITHUB_TOKEN}                   # github.com/settings/tokens
+
 ticket_system: jira     # jira | none
 
 jira:
@@ -28,10 +37,5 @@ jira:
   email: you@example.com
   token: ${JIRA_API_TOKEN}            # create at id.atlassian.com/manage-profile/security/api-tokens
 
-  done_transition_id: "21"            # legacy fallback (older nova-spec used this name)
-
   transitions:
-    on_pr: "21"                       # ID of "Code Review" — used by /nova-wrap when PR is opened
-    done:  "21"                       # legacy; nova-spec does NOT move to Done — Jira's
-                                      # native forge integration does that on PR merge.
-                                      # Kept here for backward compatibility only.
+    in_progress: "31"                 # ID of "In Progress" — used by /nova-start when work begins

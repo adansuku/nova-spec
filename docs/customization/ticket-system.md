@@ -32,9 +32,8 @@ jira:
   project: PROJ
   email: you@example.com
   token: ${JIRA_API_TOKEN}
-  done_transition_id: "41"
   transitions:
-    done: "41"
+    in_progress: "31"   # used by /nova-start → "In Progress"
 ```
 
 See [Integrations → Jira](../integrations/jira.md) for setup, transition discovery, and troubleshooting.

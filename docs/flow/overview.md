@@ -44,21 +44,20 @@ nova-spec is eleven slash commands plus a small set of supporting pieces. This p
        ├─► write-decision (skill)         ── if real architectural decision was made
        ├─► update-service-context (skill) ── if a service's public interface changed
        ├─► forge (CLI)                    ── npx nova-spec forge pr-command  →  gh pr create | glab mr create
-       └─► jira-integration (skill)       ── transition ticket to "Code Review"
        │
        ▼
-PR open, ticket in "Code Review"
+PR open
        │
        │   ┌────────────────────────────────────────┐
        │   │  Reviewer requests changes             │
        │   ▼                                        │
        │   /nova-rework                             │
-       │   │                                        │
        │   ├─► fetch PR comments (gh / glab)        │
        │   ├─► generate "## Review fixes (round N)" │
-       │   ├─► execute tasks (like /nova-build)     │
-       │   └─► commit + push (PR updates, no new PR)│
-       │   │                                        │
+       │   └─► execute tasks (like /nova-build)     │
+       │   /nova-review  →  ✓                       │
+       │   /nova-wrap    →  commit + push            │
+       │   │              (PR updates, no new PR)   │
        │   └─loop until reviewer approves ──────────┘
        │
        ▼
@@ -98,7 +97,7 @@ Two skills cover everything around the formal `/nova-*` flow:
 | [`/gitlab branch <TICKET>`](../integrations/gitlab.md) | `gitlab` | Create branch from a Jira ticket (alternative to `/nova-start`) |
 | [`/gitlab merge <ID>`](../integrations/gitlab.md) | `gitlab` | Merge an MR (squash) |
 
-The same `jira-integration` skill is also used **automatically** by `/nova-start` (to fetch tickets) and `/nova-wrap` (to transition to Code Review). One skill, two modes — see [Integrations → Jira](../integrations/jira.md).
+The same `jira-integration` skill is also used **automatically** by `/nova-start` (to fetch the ticket, assign it, and move it to "In Progress"). One skill, two modes — see [Integrations → Jira](../integrations/jira.md).
 
 ## Pieces in one paragraph
 

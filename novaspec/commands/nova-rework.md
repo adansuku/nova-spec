@@ -1,11 +1,10 @@
 ---
-description: Apply review changes after /nova-wrap — fetch PR feedback, execute fixes, commit + push (no new PR, no Jira change)
+description: Apply review changes after /nova-wrap — fetch PR feedback and execute fixes. Then run /nova-review and /nova-wrap to commit and push.
 argument-hint: [optional: paste reviewer comments here]
 ---
 
 You handle **second-round** (and further) changes after `/nova-wrap` was
-already run. The PR is open, the Jira ticket is in "Code Review", and a
-reviewer has asked for changes.
+already run. The PR is open and a reviewer has asked for changes.
 
 The user can invoke this two ways:
 
@@ -16,7 +15,7 @@ The user can invoke this two ways:
 ## When to use this
 
 - Reviewer left comments on the PR asking for concrete changes.
-- `/nova-wrap` is already done (PR exists; ticket is in "Code Review").
+- `/nova-wrap` is already done (PR exists).
 - You want to address the feedback as a coherent, traceable round.
 
 ## When NOT to use this
@@ -55,12 +54,12 @@ the review feedback they want addressed.
 
 ### 2. Detect the round number
 
-Read `context/changes/active/<ticket-id>/tasks.md`. Count existing
+Read `context/changes/archive/<ticket-id>/tasks.md`. Count existing
 `## Review fixes (round N)` sections. The new round is `N+1` (so the
 first round of fixes is "round 1").
 
-If `tasks.md` doesn't exist (quick-fix ticket), create one with just the
-new section — you don't need a full plan for review fixes.
+If `tasks.md` doesn't exist, create one with just the new section — you
+don't need a full plan for review fixes.
 
 ### 3. Translate feedback into tasks
 
@@ -97,63 +96,29 @@ For each unchecked task:
 
 Stop only on a real blocker.
 
-### 5. Run the deterministic checks again
+### 5. Run the deterministic checks
 
 ```bash
 bash novaspec/guardrails/review-checks.sh <ticket-id> <base-branch>
 ```
 
 This re-runs lint + tests + "files-to-touch present" on the **current**
-diff (including the fixes you just applied). If it fails, **stop and
-fix** before committing.
+diff. If it fails, **stop and fix** before continuing.
 
-### 6. Commit
-
-Use `novaspec/templates/commit.md` as a guide. **One commit per round**
-keeps history clean. Suggested subject pattern:
+### 6. Final summary
 
 ```text
-review(<scope>): address round <N> feedback from @<reviewer>
-```
-
-If multiple reviewers commented, group by intent rather than by author.
-A single commit is fine; multiple commits if the changes are unrelated.
-
-### 7. Push to the existing branch
-
-```bash
-git push
-```
-
-**Don't create a new PR.** The existing PR updates automatically when
-you push to its branch. The reviewer gets a notification.
-
-### 8. Don't touch Jira
-
-The ticket stays in **"Code Review"**. nova-spec does not move it. When
-the reviewer approves and the PR is merged, Jira's native forge
-integration handles the transition to Done.
-
-### 9. Final summary
-
-```text
-## Round <N> applied
+## Round <N> ready
 
 - Comments addressed: <count>
 - Files touched: <list>
 - Deterministic checks: ✓
-- Commit: <hash> <subject>
-- Pushed to: <branch>
-- PR: <link>  (waiting for re-review)
+
+Next: run /nova-review to verify, then /nova-wrap to commit and push.
 ```
 
 ## Rules
 
-- **One round = one commit** (or one cluster of related commits). Don't
-  squeeze 4 rounds of feedback into 1 commit — history matters when the
-  reviewer is comparing diff-by-diff.
-- **Never re-run `/nova-wrap`** — the PR already exists and the memory
-  step (decisions / gotchas / services) was already done.
 - **If a comment requires a new architectural decision**, document it in
   `context/decisions/` before doing the implementation task. Reference
   the decision file in the task line.
@@ -163,3 +128,5 @@ integration handles the transition to Done.
 - **`tasks.md` becomes the audit trail** of the whole review cycle. By
   the end, `## Review fixes (round 1)`, `## Review fixes (round 2)`,
   etc., document every change requested and how it was addressed.
+- **Do not commit or push here.** `/nova-wrap` handles that after
+  `/nova-review` gives the `✓` verdict.

@@ -1,5 +1,5 @@
 ---
-description: Close the ticket — update memory, archive spec, commit and PR
+description: Close the ticket — update memory, archive spec, commit and PR. Also used to commit and push each rework round.
 ---
 
 This is the step that feeds architectural memory.
@@ -14,7 +14,26 @@ This is the step that feeds architectural memory.
 - `/nova-review` with `✓` verdict
 - No pending blockers
 
-## Steps
+---
+
+## Step 0. Detect existing PR
+
+Check if a PR / MR already exists for the current branch:
+
+```bash
+# GitHub:
+gh pr view --json url,number,state 2>/dev/null
+
+# GitLab:
+glab mr view --output json 2>/dev/null
+```
+
+- **PR does not exist** → continue with **First wrap** (steps 1–8 below).
+- **PR already exists** → jump to **Rework round** section at the bottom.
+
+---
+
+## First wrap
 
 ### 1. Detect architectural decision
 
@@ -43,16 +62,12 @@ For every modified service whose public interface changed, invoke the `update-se
 
 Default: don't write. Most tickets don't generate a gotcha.
 
-### 4. Archive the spec
-
-- Move `context/changes/active/<ticket-id>/` → `context/changes/archive/<ticket-id>/`
-
-### 5. Commit
+### 4. Commit
 
 Use the structure of `novaspec/templates/commit.md` as a template.
 If there are many changes, propose grouping into logical commits.
 
-### 6. Create PR / MR (forge-agnostic)
+### 5. Create PR / MR (forge-agnostic)
 
 Resolve the base branch the same way `/nova-start` does:
 - Read `branch.base` from `novaspec/config.yml`.
@@ -79,57 +94,78 @@ TERM=$(npx nova-spec forge term)
 
 **Description**: use the structure of `novaspec/templates/pr-body.md` as a template.
 
-### 7. Close the ticket in Jira
+### 6. Archive the spec
 
-If `novaspec/config.yml` has `jira.skill` set (and `ticket_system: jira`), invoke the `jira-integration` skill to transition the ticket to "Done".
-
-### 7. Move ticket to "Code Review" in Jira
-
-Opening a PR means **the work is ready for review**, not done. Move the
-ticket to your "Code Review" (or equivalent) column.
-
-Read the transition ID from `novaspec/config.yml` in this order:
-1. `jira.transitions.on_pr` — preferred
-2. `jira.transitions.done` — legacy fallback (older configs)
-3. `jira.done_transition_id` — even older legacy fallback
-
-Then transition:
+Move the spec folder now that the PR is open:
 
 ```bash
-npx nova-spec jira transition <TICKET-ID> <on_pr-id>
+mv context/changes/active/<ticket-id>/ context/changes/archive/<ticket-id>/
 ```
 
-Confirm to the user: "Ticket <TICKET-ID> → Code Review ✓"
-
-> **Important**: nova-spec does NOT move the ticket to Done.
-> When the reviewer approves and the PR is **merged**, your Jira ↔ GitHub /
-> GitLab integration will move the ticket to Done automatically (this is a
-> standard feature of Atlassian's Jira+GitHub / Jira+GitLab apps — you set
-> it up once in your Jira workspace, not per project).
->
-> If your workspace doesn't have that integration, the ticket stays in
-> "Code Review" until someone moves it manually.
-
-### 8. Final summary
+### 7. Final summary
 
 ```
 ## Ticket <TICKET-ID> ready for review
 
-- Spec archived: <path>
+- Spec archived: context/changes/archive/<ticket-id>/
 - Decisions created: <list or "none">
 - Gotchas added: <list or "none">
 - Services updated: <list or "none">
 - Commits: <count>
 - PR / MR: <link>
-- Jira: <TICKET-ID> → Code Review ✓ (or "Jira not configured")
 
 Next: a reviewer will look at the PR. If they request changes, run /nova-rework.
-When the PR is merged, Jira will move the ticket to Done automatically.
 ```
+
+---
+
+## Rework round
+
+The PR already exists. The user has run `/nova-rework` to apply fixes and
+`/nova-review` to verify them. Now commit and push the round.
+
+### R1. Check for new decisions
+
+Quick pass only — did the rework introduce a new architectural decision
+(a real alternative was considered)? If yes, invoke `write-decision` now.
+Skip if nothing new.
+
+### R2. Commit
+
+Use `novaspec/templates/commit.md` as a guide. One commit per round keeps
+history clean. Suggested subject pattern:
+
+```text
+review(<scope>): address round <N> feedback from @<reviewer>
+```
+
+Get confirmation before committing.
+
+### R3. Push to the existing branch
+
+```bash
+git push
+```
+
+**Don't create a new PR.** The existing PR updates automatically.
+The reviewer gets a notification.
+
+### R4. Summary
+
+```
+## Round <N> pushed
+
+- Files touched: <list>
+- Commit: <hash> <subject>
+- Pushed to: <branch>
+- PR / MR: <link>  (waiting for re-review)
+```
+
+---
 
 ## Rules
 
-- Don't skip the memory step.
-- If the user says "no" to everything, warn: "we're closing without memory, are you sure?"
+- Don't skip the memory step on first wrap.
+- If the user says "no" to everything on first wrap, warn: "we're closing without memory, are you sure?"
 - Don't run commits or PR without confirmation.
 - If something fails, stop and report.

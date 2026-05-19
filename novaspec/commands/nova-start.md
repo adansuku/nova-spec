@@ -59,6 +59,23 @@ Don't make up ticket content.
 If you're torn between two, pick the more conservative one.
 State your classification with brief reasoning.
 
+### 2b. Assign and start the ticket in Jira
+
+Only if `ticket_system: jira`:
+
+- If the ticket is unassigned, assign it to the current user:
+  ```bash
+  npx nova-spec jira assign <TICKET> me
+  ```
+- Transition to "In Progress" (or equivalent — "Doing", "En progreso", etc.) if not already there:
+  ```bash
+  npx nova-spec jira transition <TICKET> <in_progress-id>
+  ```
+  Read the transition ID from `novaspec/config.yml` → `jira.transitions.in_progress`.
+  If the key is missing, list available transitions and ask the user which one means "In Progress", then persist it in `novaspec/config.yml`.
+
+Skip silently if the ticket is already assigned and already in progress.
+
 ### 3. Identify affected services
 
 Infer which services the ticket touches (`context/services/<name>.md`).
