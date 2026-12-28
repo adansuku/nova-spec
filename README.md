@@ -94,6 +94,7 @@ No code yet. The agent classified the work, created the branch, and pulled in on
 | `/nova-status [TICKET]` | Current status of the ticket (read-only) |
 | `/nova-sync` | Updates nova-spec core to the latest version |
 | `/nova-diff <path>` | Shows diff between your local edits and the latest package version |
+| `/nova-factory <TICKET> ...` | **Optional.** Several tickets in parallel — one worktree per ticket; one agent plans, one codes, one reviews, one opens the PR/MR. Doubts wait for a person; nothing is merged or deployed |
 | `/nova-seed` | **One-time** bootstrap of `context/` (stack, conventions, services) from an existing codebase |
 
 `quick-fix` tickets skip `/nova-spec` and `/nova-plan`. **Jira ticket reaches "Done" automatically when the PR merges** via Jira's native GitHub / GitLab integration — nova-spec doesn't do that step.

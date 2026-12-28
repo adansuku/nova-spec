@@ -85,6 +85,7 @@ Side commands:
 | `/nova-sync` | Force-pull the latest framework version (auto runs on session start) |
 | `/nova-diff <path>` | Show what changed upstream for a file you edited locally |
 | `/nova-seed` | **One-time** bootstrap of `context/` from an existing codebase. Run right after `init` on repos with existing code. |
+| `/nova-factory <TICKET> ...` | **Optional.** Run several tickets in parallel, each in its own worktree (`.nova-factory/<TICKET>/`) with four agents: plan → code → review → PR/MR. A thread in doubt is parked for a person; nothing is merged. The flow above works the same without it. |
 
 ### MCP agent commands (Jira, GitHub, GitLab)
 

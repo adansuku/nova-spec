@@ -33,6 +33,8 @@ That leaves the repo usable without manual steps:
 - `/nova-review` — final code review
 - `/nova-wrap` — commit, PR, update memory (uses `write-decision`, `update-service-context`)
 
+- `/nova-factory <TICKET> [<TICKET> ...]` — optional: the same flow for several tickets in parallel, one worktree and four agents (plan, code, review, merge request) per ticket. Stops at the PR/MR; doubts are left for a person
+
 Quick-fixes skip `/nova-spec` and `/nova-plan`.
 
 ## Branch config

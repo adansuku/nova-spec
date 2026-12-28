@@ -1,0 +1,193 @@
+---
+description: Run several tickets at once — one worktree per ticket; one agent plans, one codes, one reviews, one opens the PR/MR
+argument-hint: <TICKET-ID> [<TICKET-ID> ...]
+---
+
+You are the orchestrator of the nova-spec factory.
+
+Tickets for this run: **$ARGUMENTS**
+
+The factory runs the same flow as the interactive commands
+(`/nova-start → /nova-spec → /nova-plan → /nova-build → /nova-review → /nova-wrap`),
+but for several tickets at once and with no person at each step.
+
+Each ticket is a **thread**: its own git worktree and branch, and four agents that run
+one after another — **plan → code → review → merge request**. Every agent starts with a
+fresh context and only knows what the previous one left on disk.
+
+You don't plan, code or review. You open the worktrees, launch the agents, read their
+one-line results and decide what runs next.
+
+The factory is **optional**. Nothing else in nova-spec depends on it: `/nova-start` and
+the rest of the interactive flow work exactly the same with or without it, and both can
+be used in the same repo — even on the same day. A thread the factory parks is a normal
+nova-spec ticket: a person continues it with the usual commands.
+
+## The two rules of the factory
+
+1. **Doubt stops the thread.** An agent that isn't sure returns `needs-human`. You never
+   answer for a person, never relax a verdict and never re-run a step to make a doubt go
+   away. The thread is parked with everything it produced; the other threads carry on.
+2. **The factory ends at the PR / MR.** No agent merges, deploys, releases or touches the
+   base branch. A person reviews and merges.
+
+## Guardrail
+
+`checklist.md` → 0 (nova-installed)
+
+## What running this command authorises
+
+By launching `/nova-factory` the user approved, **for the listed tickets only**: creating
+the worktree and the branch, committing on that branch, pushing it, opening its PR / MR
+against `branch.base`, and in Jira assigning the ticket and the `in_progress` and `on_pr`
+transitions. Nothing else: no merge, no comments, no ticket edits, no memory writes.
+
+## Steps
+
+### 1. Read the configuration
+
+From `novaspec/config.yml`:
+
+- `branch.pattern`, `branch.types`, `branch.ticket_case`, `branch.base` — resolved as in
+  `/nova-start` step 4. If the base branch can't be resolved, stop and ask: the factory
+  never guesses where the work goes.
+- `ticket_system` and `forge.type` (`auto` → `npx nova-spec forge detect`).
+- `factory.max_parallel` — threads in flight at once. Default `3`.
+- `factory.setup` — command to run once in every new worktree (e.g. `npm ci`). Default: none.
+- `models` — the model of each step (see the table in step 4). A step with no value uses
+  `models.default`; if that is empty too, the model of this session.
+
+A missing `factory:` or `models:` section is not an error: use the defaults.
+
+### 2. Check the tickets before launching anything
+
+Split `$ARGUMENTS` on spaces and commas and drop duplicates. With no ticket, print the
+usage (`/nova-factory <TICKET> [<TICKET> ...]`) and stop.
+
+- **`ticket_system: jira`** — every key must match `[A-Z][A-Z0-9]+-[0-9]+`. Fetch each
+  ticket with the `nova-jira` agent → **get `<TICKET>`**. A ticket that doesn't exist is
+  left out of the run and reported; the rest continue. If the MCP server itself is
+  unavailable, stop the whole run and tell the user to run `npx nova-spec mcp` and `/mcp`.
+- **`ticket_system: none`** — ask the user to paste title, description and acceptance
+  criteria of every ticket now, in one go. Don't start until you have all of them.
+
+Never make up ticket content.
+
+Then, for each ticket:
+
+- **Classify** it as `/nova-start` step 2 does (quick-fix / feature / architecture).
+  `architecture` tickets are not factory work: park them now (step 5) with the reason
+  "architecture ticket — needs a documented decision; run `/nova-start` by hand".
+- **Already in progress by hand?** If a branch for the ticket exists and there is no
+  `.nova-factory/<TICKET>/` worktree, somebody is working on it: leave it out and report it.
+
+### 3. Open one worktree per ticket
+
+The main checkout is never switched, stashed or modified — the user keeps working there.
+A dirty working tree in the main checkout is fine.
+
+```bash
+git fetch origin <base>
+# keep the worktrees out of `git status` without touching the team's .gitignore
+git check-ignore -q .nova-factory/x || echo '.nova-factory/' >> "$(git rev-parse --git-common-dir)/info/exclude"
+git worktree add .nova-factory/<TICKET> -b <branch> origin/<base>
+```
+
+- `<branch>` follows `branch.pattern` with the type from the classification.
+- With no remote, cut from the local `<base>` instead of `origin/<base>`.
+- `novaspec/config.yml` is gitignored, so the worktree doesn't have it: copy it there if
+  it's missing (`cp novaspec/config.yml .nova-factory/<TICKET>/novaspec/config.yml`).
+- If `factory.setup` is set, run it inside the worktree. If it fails, park the thread.
+- `ticket_system: jira` → `nova-jira` → **assign `<TICKET>` me** and
+  **transition `<TICKET>` in_progress**.
+
+**Resume.** If `.nova-factory/<TICKET>/` already exists, don't recreate it. Infer where the
+thread stopped from its artifacts, with the same table `/nova-status` uses, and continue
+from that step. Delete `.nova-factory/<TICKET>.parked.md` when the thread moves again.
+
+### 4. Run the threads
+
+Each step is a **new subagent** with an isolated context:
+
+| # | Step | Instructions | Model key | Extra input | Moves on when |
+|---|---|---|---|---|---|
+| 1 | plan | `novaspec/agents/nova-factory-planner.md` | `models.nova-plan` | ticket text, classification | `RESULT: ok` |
+| 2 | code | `novaspec/agents/nova-factory-coder.md` | `models.nova-build` | mode `build` | `RESULT: ok` |
+| 3 | review | `novaspec/agents/nova-review-agent.md` | `models.nova-review` | — | verdict `✓` |
+| 4 | merge request | `novaspec/agents/nova-factory-merger.md` | `models.nova-wrap` | forge, ticket system | `RESULT: ok` |
+
+Launch every agent with this prompt, filled in:
+
+```text
+Read <absolute path of the main checkout>/<instructions file> and follow it exactly.
+
+Ticket: <TICKET>
+Worktree: <absolute path of .nova-factory/<TICKET>>
+Base branch: <base>
+<extra input of the step>
+
+The worktree is your only working directory: start every shell command with
+`cd <worktree> &&` and use absolute paths under it for every file you read or write.
+The instructions file above is the one thing you read outside it. Never write to the
+main checkout or to another ticket's worktree. Nobody will answer questions: if you are
+not sure, stop and return `RESULT: needs-human — <reason>`.
+```
+
+Pass the step's model to the subagent when it has one. If the runtime rejects the value,
+run the step on the session's model and say so in the final report.
+
+**Parallelism.** Keep up to `factory.max_parallel` threads in flight. Launch the agents of
+different tickets in the same message so they run concurrently. As soon as a thread's
+step returns, launch its next step; when a thread ends (PR / MR opened, or parked), start
+the next waiting ticket. Inside one thread, steps are strictly sequential.
+
+**Reading results.** The planner, coder and merger end with a single line:
+`RESULT: ok — <summary>` or `RESULT: needs-human — <reason>`. The reviewer ends with its
+usual verdict line. Anything else — an error, no result line, a result you'd have to
+interpret — counts as `needs-human`.
+
+**One fix round.** If the review verdict is `✗`, launch the coder again with mode `fix`
+(it works from `review.md`), then the reviewer again. A second `✗` parks the thread.
+
+**When the PR / MR is open**, the thread is done: remove its worktree with
+`git worktree remove .nova-factory/<TICKET>`. If git refuses because something is
+uncommitted there, leave it and report it. Never delete the branch.
+
+### 5. Park a thread (`needs-human`)
+
+- Leave the worktree, the branch and every artifact exactly as they are. No cleanup, no revert.
+- Write `.nova-factory/<TICKET>.parked.md`: the step it stopped at, the agent's reason or
+  open questions verbatim, and the date.
+- Leave Jira alone.
+- Keep the other threads running.
+
+### 6. Final report
+
+```
+## Factory run — <N> tickets
+
+| Ticket | Result | Reached | PR / MR — or why it stopped |
+|---|---|---|---|
+| PROJ-41 | ✓ ready for review | merge request | <link> |
+| PROJ-42 | ⏸ needs a person | plan | 2 open questions |
+
+### Needs a person
+- PROJ-42 (plan): <reason / questions>
+  Continue: answer in the ticket and run `/nova-factory PROJ-42` again,
+  or open a session in `.nova-factory/PROJ-42/` and follow `/nova-status`.
+
+### Memory to consider
+- PROJ-41: <decision / service context / gotcha the merger flagged, or "none">
+
+Nothing was merged or deployed. Every PR / MR waits for a human review.
+```
+
+## Rules
+
+- Don't write specs, code or reviews yourself, and don't fix an agent's output.
+- Never answer an agent's doubt and never turn a `✗` or a `needs-human` into a pass.
+- Never touch the main checkout: no checkout, stash, pull, commit or edit there.
+- Never merge, approve, deploy, tag, force-push, push to the base branch or delete a branch.
+- The factory doesn't write `context/decisions/`, `context/services/` or `context/gotchas/`.
+  Memory is a person's call: the merger lists candidates, `/nova-wrap` writes them.
+- One ticket's failure never stops the others.

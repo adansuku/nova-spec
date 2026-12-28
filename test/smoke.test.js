@@ -567,6 +567,76 @@ test('scaffoldContextReadmes creates READMEs and is idempotent', () => {
   );
 });
 
+// /nova-factory ships with every agent file it tells the orchestrator to launch
+test('nova-factory command and its agents are shipped and consistent', () => {
+  const PACKAGE_ROOT = path.join(__dirname, '..');
+  const manifest = sync.generateManifest(PACKAGE_ROOT);
+  const command = fs.readFileSync(path.join(PACKAGE_ROOT, 'novaspec/commands/nova-factory.md'), 'utf8');
+  assert.ok(manifest.files['novaspec/commands/nova-factory.md'], 'command tracked');
+
+  const agents = [...new Set(command.match(/novaspec\/agents\/[a-z-]+\.md/g))];
+  assert.strictEqual(agents.length, 4, 'four steps: plan, code, review, merge request');
+  for (const rel of agents) {
+    assert.ok(fs.existsSync(path.join(PACKAGE_ROOT, rel)), `${rel} exists`);
+    assert.ok(manifest.files[rel], `${rel} tracked`);
+  }
+  // Agents the factory owns must speak the protocol the orchestrator reads.
+  for (const rel of agents.filter((a) => a.includes('nova-factory-'))) {
+    const text = fs.readFileSync(path.join(PACKAGE_ROOT, rel), 'utf8');
+    assert.ok(text.includes('RESULT: ok'), `${rel} returns RESULT: ok`);
+    assert.ok(text.includes('RESULT: needs-human'), `${rel} returns RESULT: needs-human`);
+  }
+  // Every models: key the command reads is one config.js knows about.
+  const { MODEL_KEYS } = require('../lib/config.js');
+  for (const key of command.match(/models\.(nova-[a-z]+)/g).map((m) => m.slice('models.'.length))) {
+    assert.ok(MODEL_KEYS.includes(key), `models.${key} is a known key`);
+  }
+});
+
+// The factory is optional: a config without it stays without it, and still parses
+test('factory/models config is optional, validated and survives render', () => {
+  const { normalizeConfig, renderConfig, normalizeFactory, normalizeModels } = require('../lib/config.js');
+
+  const plain = normalizeConfig({ ticket_system: 'none' });
+  assert.ok(!('factory' in plain) && !('models' in plain), 'not added to configs that do not use it');
+  const plainText = renderConfig(plain);
+  const plainParsed = yaml.load(plainText);
+  assert.ok(!('factory' in plainParsed) && !('models' in plainParsed), 'rendered only as a commented block');
+  assert.ok(plainText.includes('# factory:'), 'commented block present as a hint');
+  assert.deepStrictEqual(normalizeConfig(plainParsed), plain, 'round-trip without the sections');
+
+  // Defaults when the section is missing or wrong
+  assert.deepStrictEqual(normalizeFactory(undefined), { max_parallel: 3, setup: '' });
+  assert.strictEqual(normalizeFactory({ max_parallel: 0 }).max_parallel, 3);
+  assert.strictEqual(normalizeFactory({ max_parallel: 'many' }).max_parallel, 3);
+  assert.strictEqual(normalizeFactory({ max_parallel: '5' }).max_parallel, 5);
+  assert.strictEqual(normalizeModels({ 'nova-plan': ' opus ', default: 7 })['nova-plan'], 'opus');
+  assert.strictEqual(normalizeModels({ default: 7 }).default, '', 'non-string model is ignored');
+
+  // A team that uses it keeps its values through render → parse → normalize
+  const used = normalizeConfig({
+    factory: { max_parallel: 5, setup: 'npm ci' },
+    models: { 'nova-plan': 'opus', 'nova-build': 'sonnet', 'nova-spec': 'opus' },
+  });
+  const usedParsed = yaml.load(renderConfig(used));
+  assert.deepStrictEqual(usedParsed.factory, { max_parallel: 5, setup: 'npm ci' });
+  assert.strictEqual(usedParsed.models['nova-build'], 'sonnet');
+  assert.strictEqual(usedParsed.models['nova-spec'], 'opus', 'keys the factory does not read are kept');
+  assert.deepStrictEqual(normalizeConfig(usedParsed), used, 'round-trip with the sections');
+});
+
+// The legacy → MCP migration re-renders the file: it must not drop a factory section
+test('migrateConfig keeps factory and models through the agents-via-mcp rewrite', () => {
+  const dir = tmpDir();
+  const cfg = path.join(dir, 'config.yml');
+  fs.writeFileSync(cfg, 'branch:\n  base: develop\nfactory:\n  max_parallel: 2\nmodels:\n  nova-review: opus\n');
+  assert.deepStrictEqual(migrateConfig(cfg).applied, ['agents-via-mcp']);
+  const parsed = yaml.load(fs.readFileSync(cfg, 'utf8'));
+  assert.strictEqual(parsed.factory.max_parallel, 2);
+  assert.strictEqual(parsed.models['nova-review'], 'opus');
+  assert.deepStrictEqual(migrateConfig(cfg).applied, [], 'idempotent');
+});
+
 // REGRESSION: syncing the source repo onto itself recorded the working tree as
 // "shipped" and let the published package overwrite uncommitted work.
 test('isSameDir recognises the same directory under different spellings', () => {

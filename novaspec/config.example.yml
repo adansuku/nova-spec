@@ -36,3 +36,15 @@ agents:
   nova-gitlab:
     mcp_server: "gitlab"
     host: "https://gitlab.com"
+
+# /nova-factory (optional) — several tickets at once, one git worktree per ticket.
+# Works without this block; uncomment it to change the defaults.
+# factory:
+#   max_parallel: 3    # tickets in flight at once
+#   setup: ""    # run once in each new worktree, e.g. "npm ci"
+# models:    # model per factory step: opus | sonnet | haiku — "" = the session's model
+#   default: ""    # steps without their own model
+#   nova-plan: ""    # planner
+#   nova-build: ""    # coder
+#   nova-review: ""    # reviewer
+#   nova-wrap: ""    # merge request

@@ -4,7 +4,7 @@ description: How nova-spec commands, skills, agents and guardrails connect end t
 
 # Flow overview
 
-nova-spec is eleven slash commands plus a small set of supporting pieces. This page is the map.
+nova-spec is twelve slash commands plus a small set of supporting pieces. This page is the map.
 
 ## The happy path
 
@@ -79,6 +79,7 @@ Reviewer approves + merges PR
 | [`/nova-diff <path>`](nova-diff.md) | read-only | After a sync flagged a file as "you edited it" |
 | [`/nova-sync`](nova-sync.md) | maintenance | Manually trigger what the SessionStart hook does on its own |
 | [`/nova-rework`](nova-rework.md) | post-PR | Apply reviewer feedback after `/nova-wrap` — fetches comments, executes fixes, pushes |
+| [`/nova-factory <TICKET> ...`](nova-factory.md) | optional, parallel | Several tickets at once: one worktree and four agents (plan, code, review, merge request) per ticket. Stops at the PR / MR; anything doubtful waits for a person |
 | [`/nova-seed`](nova-seed.md) | bootstrap | One-time, on adopting nova-spec on an existing codebase — populates `context/` |
 
 ## MCP agents (`/nova-jira`, `/nova-github`, `/nova-gitlab`)
