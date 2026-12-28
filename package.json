@@ -43,6 +43,7 @@
     "ai-coding",
     "spec-driven-development",
     "jira",
+    "mcp",
     "workflow"
   ],
   "devDependencies": {

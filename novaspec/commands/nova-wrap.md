@@ -18,15 +18,11 @@ This is the step that feeds architectural memory.
 
 ## Step 0. Detect existing PR
 
-Check if a PR / MR already exists for the current branch:
+Resolve the forge agent: `forge.type` in `novaspec/config.yml` (`auto` → `npx nova-spec forge detect`).
+`github` → `nova-github` agent, `gitlab` → `nova-gitlab` agent, `none` → manual PR.
 
-```bash
-# GitHub:
-gh pr view --json url,number,state 2>/dev/null
-
-# GitLab:
-glab mr view --output json 2>/dev/null
-```
+Check if a PR / MR already exists for the current branch with the agent's
+**find-pr** (GitHub) / **find-mr** (GitLab) operation. MCP only — never `gh` / `glab`.
 
 - **PR does not exist** → continue with **First wrap** (steps 1–8 below).
 - **PR already exists** → jump to **Rework round** section at the bottom.
@@ -74,16 +70,15 @@ Resolve the base branch the same way `/nova-start` does:
 - If the key is missing, try `develop`; if that doesn't exist either, ask
   the user and recommend setting `branch.base` in `novaspec/config.yml`.
 
-**Do NOT hardcode `gh`.** Ask the CLI to build the right command for the
-forge (`gh pr create ...` for GitHub, `glab mr create ...` for GitLab):
+Create it through the forge agent — MCP only, never `gh` / `glab`:
 
-```bash
-npx nova-spec forge pr-command "<TICKET-ID>: <title>" "<description>" "<base>"
-```
+- GitHub → `nova-github` → **create-pr** `<title>` `<body>` `<base>`
+- GitLab → `nova-gitlab` → **create-mr** `<title>` `<description>` `<base>`
+- `forge.type: none` → print title and body so the user opens it by hand.
 
-The CLI also verifies the forge binary is installed; if it isn't, it exits
-with code 127 and a clear error. Show the user the command, get confirmation,
-then execute it.
+Push the branch first if it isn't on the remote. Show the user title, base and body,
+get confirmation, then create it. If the MCP server isn't available, stop and tell the
+user to run `npx nova-spec mcp` and `/mcp`.
 
 For user-facing messages use the right vocabulary (PR vs MR):
 ```bash
@@ -93,6 +88,13 @@ TERM=$(npx nova-spec forge term)
 **Title**: `<TICKET-ID>: <title>`
 
 **Description**: use the structure of `novaspec/templates/pr-body.md` as a template.
+
+### 5b. Move the ticket to Code Review
+
+Only if `ticket_system: jira`: `nova-jira` agent → **transition `<TICKET>` on_pr**
+(target in `agents.nova-jira.transitions.on_pr`). Optionally add the PR/MR link as a
+comment (**comment** operation, confirm first). Don't move it to Done: Jira's forge
+integration does that on merge.
 
 ### 6. Archive the spec
 
