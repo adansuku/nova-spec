@@ -23,7 +23,7 @@ Anything inside `novaspec/` — and `AGENTS.md` and `CLAUDE.md` at the top level
 | Type | Where | Examples |
 |---|---|---|
 | Slash commands | `novaspec/commands/` | `nova-wrap.md`, `nova-review.md` |
-| Skills | `novaspec/skills/<name>/SKILL.md` | `close-requirement`, `jira-integration` |
+| Skills | `novaspec/skills/<name>/SKILL.md` | `close-requirement`, `nova-jira`, `nova-gitlab` |
 | Sub-agents | `novaspec/agents/` | `context-loader.md`, `nova-review-agent.md` |
 | Templates | `novaspec/templates/` | `pr-body.md`, `commit.md`, `review.md`, ... |
 | Guardrails | `novaspec/guardrails/` | `checklist.md`, `proposal-closed.sh`, `review-checks.sh` |
@@ -53,8 +53,9 @@ Anything inside `novaspec/` — and `AGENTS.md` and `CLAUDE.md` at the top level
 | Force `/nova-plan` to require certain sections in `proposal.md` | Edit `novaspec/guardrails/proposal-closed.sh` (add greps) |
 | Add an extra deterministic check before `/nova-review` LLM passes | Edit `novaspec/guardrails/review-checks.sh` |
 | Branch types specific to your team | `novaspec/config.yml` → `branch.types` |
-| Different forge CLI | `novaspec/config.yml` → `forge.cli` |
-| Different Jira "Done" transition | `novaspec/config.yml` → `jira.transitions.done` |
+| Force a forge (ignore the git remote) | `novaspec/config.yml` → `forge.type` |
+| Different Jira "In Progress" / "Code Review" transition | `novaspec/config.yml` → `agents.nova-jira.transitions` |
+| Self-hosted GitLab | `novaspec/config.yml` → `agents.nova-gitlab.host`, then `npx nova-spec mcp` |
 
 ## Commit your customizations
 

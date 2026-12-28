@@ -1,132 +1,121 @@
 ---
-description: GitLab skill — rich agentic operations for self-hosted or cloud projects, complementing the generic forge abstraction.
+description: GitLab (cloud or self-hosted) through the nova-gitlab agent and GitLab's built-in MCP server — MR creation, review feedback, pipelines, approvals.
 ---
 
 # GitLab integration
 
-nova-spec ships **two** layers for GitLab:
+**`nova-gitlab`** is a thin agent (`novaspec/skills/nova-gitlab/SKILL.md`) over **GitLab's built-in MCP server** (`<host>/api/v4/mcp`). Every merge-request operation goes through it — no `glab` CLI, no REST, no `curl`, no `GITLAB_TOKEN`.
 
-1. **`lib/forge.js`** — a generic abstraction used by `/nova-wrap` to create MRs. Portable across GitHub (`gh`) and GitLab (`glab`). Token never on the command line. Used automatically by the framework.
+It's selected when `forge.type: gitlab`, or `forge.type: auto` and the git remote points to a GitLab host. The same agent serves both the framework (`/nova-wrap`, `/nova-rework`) and your ad-hoc MR work (`/nova-gitlab`). See [Forge](forge.md) and [MCP agents](mcp.md).
 
-2. **`novaspec/skills/gitlab/SKILL.md`** — a richer skill for team-specific GitLab operations: review MRs, check pipelines, list open MRs, approve, merge, create branch from a Jira ticket. You invoke this directly with `/gitlab <action>`.
+## Requirements
 
-Both layers coexist. The framework uses (1) automatically; humans use (2) for everything else.
-
-## When to use which
-
-| You want to... | Use |
-|---|---|
-| Open a PR / MR as part of `/nova-wrap` | `forge` (automatic — no action needed) |
-| Create an MR with the team's custom body template + squash + target branch | `/gitlab create` |
-| Review an existing MR | `/gitlab review <ID>` |
-| Check pipeline status for the current branch | `/gitlab pipeline` |
-| List open MRs in the project | `/gitlab list` |
-| List MRs you created or that are assigned to you | `/gitlab my` / `/gitlab assigned` |
-| Approve / merge an MR | `/gitlab review <ID>` then approve, or `/gitlab merge <ID>` |
-| Create a branch from a Jira ticket (with the right prefix from the ticket type) | `/gitlab branch <TICKET>` |
-
-For PR/MR creation specifically: `forge pr-command` is **portable** (works on GitHub + GitLab), `/gitlab create` is **richer** (reads `novaspec/templates/pr-body.md`, sets squash, reads target branch from `config.yml → branch.base`). Both can coexist — `/nova-wrap` uses `forge` by default; you can customise `nova-wrap.md` to invoke the `gitlab` skill instead if you prefer.
+Your GitLab instance must ship the built-in MCP server (GitLab 18.x or later) and have it enabled. On `gitlab.com` it's available out of the box; on self-hosted, check with your GitLab admins.
 
 ## Setup
 
-### 1. Install the GitLab CLI
+### 1. Declare the MCP server
 
-```bash
-# macOS
-brew install glab
+`npx nova-spec init` asks for your **GitLab URL** when the forge is GitLab and merges the server into `.mcp.json`:
 
-# Debian/Ubuntu
-sudo apt install glab
+```json
+{
+  "mcpServers": {
+    "gitlab": { "type": "http", "url": "https://gitlab.your-company.com/api/v4/mcp" }
+  }
+}
 ```
 
-### 2. Authenticate `glab` (only needed for the `forge` layer)
+If you change the host later, update `agents.nova-gitlab.host` and run `npx nova-spec mcp`. Note that an existing `gitlab` server in `.mcp.json` is never overwritten — edit its `url` by hand (or remove the entry and re-run).
+
+Global install: run the printed command instead:
 
 ```bash
-glab auth login --hostname gitlab.com
-# Or for self-hosted:
-glab auth login --hostname gitlab.your-company.com
+claude mcp add --scope user --transport http gitlab https://gitlab.your-company.com/api/v4/mcp
 ```
 
-This stores a Personal Access Token in `~/.config/glab-cli/`. The `forge` abstraction uses it for MR creation.
+### 2. Authenticate
 
-### 3. (Optional) PAT for the rich skill
+Open Claude Code and run `/mcp`, pick `gitlab` and complete the OAuth flow in the browser. No personal access token, no env var.
 
-The `gitlab` skill uses curl directly against the API instead of going through `glab` — it needs the token as an env var:
+### 3. Config
 
-```bash
-# ~/.zshrc or ~/.bashrc
-export GITLAB_HOST="https://repo.your-company.com"
-export GITLAB_TOKEN="glpat-your-token"
+```yaml
+# novaspec/config.yml
+forge:
+  type: gitlab                       # or auto (detected from the git remote)
+agents:
+  nova-gitlab:
+    mcp_server: "gitlab"             # must match the server name in .mcp.json
+    host: "https://gitlab.com"       # or your self-hosted URL
 ```
 
-Get the PAT at: **your GitLab → user avatar → Edit profile → Access tokens**. Scopes: `api`, `read_repository`, `write_repository`.
+## Operations
 
-If you only use `/nova-wrap` (and not the `/gitlab` slash commands), `glab auth login` is enough — you don't need to set `GITLAB_TOKEN`.
+### Framework mode (automatic)
 
-### 4. (Optional) Jira credentials for `/gitlab branch`
+| Command | `nova-gitlab` operation |
+|---|---|
+| `/nova-wrap` | **find-mr** (is there already an MR for this branch?) → **create-mr** `<title>` `<description>` `<target>` |
+| `/nova-rework` | **feedback** — unresolved discussions (file + line for diff notes) and approvals, grouped by reviewer |
 
-`/gitlab branch <TICKET>` fetches the ticket type from Jira so it can pick the right branch prefix (`feature/`, `bugfix/`, `hotfix/`). It uses the same env vars as the `jira-integration` skill: `JIRA_HOST`, `JIRA_EMAIL`, `JIRA_API_TOKEN`.
+`create-mr` enables "delete source branch" and squash when the tool allows it. If the branch isn't on the remote yet, the agent runs `git push -u origin <branch>` (with confirmation) first.
 
-If you'd rather, use `/nova-start <TICKET>` instead — the framework's `/nova-start` does the same branch creation (plus context loading) and only needs the Jira config that `npx nova-spec init` already set up.
-
-## Operations exposed
+### User mode
 
 ```text
-/gitlab                   # interactive menu
-/gitlab branch <TICKET>   # create branch from a Jira ticket  (shortcut: /gl-branch)
-/gitlab create            # create MR from current branch     (shortcut: /gl-create)
-/gitlab review <ID>       # review an existing MR             (shortcut: /gl-review)
-/gitlab list              # list open MRs                     (shortcut: /gl-list)
-/gitlab pipeline          # check pipeline status             (shortcut: /gl-pipeline)
-/gitlab my                # your open MRs
-/gitlab assigned          # MRs assigned to you
-/gitlab merge <ID>        # merge an MR
+/nova-gitlab                       # interactive menu
+/nova-gitlab list                  # open MRs in the project
+/nova-gitlab my                    # MRs you authored
+/nova-gitlab assigned              # MRs assigned to you or with you as reviewer
+/nova-gitlab review <IID>          # review against context/conventions.md, decisions, review template
+/nova-gitlab pipeline              # latest pipeline for the current branch, failing jobs
+/nova-gitlab approve <IID>         # show state + pipeline, confirm, approve
+/nova-gitlab merge <IID>           # show state + pipeline, confirm, merge
+/nova-gitlab branch <TICKET>       # create a branch from a Jira ticket (alternative to /nova-start)
 ```
 
-Read `novaspec/skills/gitlab/SKILL.md` for the exact bash + curl recipe each action uses.
+`branch` fetches the ticket through the [`nova-jira`](jira.md) agent, builds the name from `branch.pattern` / `branch.types`, then runs `git checkout <base> && git pull && git checkout -b <branch>`.
 
-## How the skill plays with framework files
+Writes (create, comment, approve, merge) are always shown and confirmed first.
 
-The skill reads from `novaspec/`:
+## How the agent plays with framework files
 
-- `novaspec/templates/pr-body.md` → MR description body (for `/gitlab create`)
-- `novaspec/config.yml → branch.base` → target branch for MRs (default `develop`, falls back if missing)
-- `novaspec/config.yml → branch.types` → branch prefix mapping (when creating branches from Jira tickets)
+- `novaspec/templates/pr-body.md` → MR description body (filled by `/nova-wrap`)
+- `novaspec/templates/review.md` → review checklist for `review <IID>`
+- `novaspec/config.yml → branch.base` → target branch for MRs
+- `novaspec/config.yml → branch.pattern`, `branch.types` → branch naming for `branch <TICKET>`
+- Project path (`group/project`) comes from `git remote get-url origin`
 
-This means: **customising MR behaviour is just editing those files**. You don't fork the skill itself.
-
-## Self-hosted GitLab
-
-The skill works against any GitLab host — set `GITLAB_HOST` to your self-hosted URL and `glab auth login --hostname` to the same. All API calls use `-k` in curl by default (skips SSL verification) for environments with internal CAs; remove `-k` if you're on `gitlab.com` and want strict TLS.
+Customising MR behaviour is just editing those files. You don't fork the agent itself.
 
 ## Errors and fixes
 
-### `glab: command not found`
+### "nova-gitlab needs the `gitlab` MCP server"
 
-You haven't installed `glab`. `brew install glab` (macOS) or equivalent. The `forge` abstraction will fall back to error-with-fix-instructions; `/gitlab` actions will fail entirely.
+The server isn't in `.mcp.json`, isn't authenticated, or `agents.nova-gitlab.mcp_server` doesn't match its name.
 
-### `glab` is installed but `/nova-wrap` can't create MR
+**Fix**: `npx nova-spec mcp`, then `/mcp` in Claude Code. `/nova-wrap` stops at MR creation and tells you; `/nova-rework` falls back to asking you to paste the review feedback.
 
-Run `glab auth login`. The CLI authentication is separate from the rich-skill `GITLAB_TOKEN` env var — `glab` needs its own auth dance.
+### `/mcp` can't connect to the GitLab server
 
-### `401 Unauthorized` from the rich skill
+The URL in `.mcp.json` is wrong, or your instance doesn't expose `/api/v4/mcp` (too old, or the feature is disabled).
 
-`GITLAB_TOKEN` is invalid or expired. Regenerate at your GitLab profile, update the env var, reload shell.
+**Fix**: check the URL matches `agents.nova-gitlab.host` + `/api/v4/mcp` and that your GitLab version ships the MCP server.
 
-### `404 Not Found` on `/gitlab review <ID>`
+### MR not found on `review <IID>`
 
-The MR ID is wrong, or you're authenticated to a different GitLab host. Confirm with `glab mr view <ID>` first.
+The IID is wrong, or the project path from `git remote get-url origin` doesn't match the project you expect.
 
-### SSL errors on self-hosted
+## Migrating from the `gitlab` skill
 
-The skill uses `-k` in curl by default. If you removed `-k` and your corporate GitLab uses an internal CA, either re-add `-k` or import the CA into your system trust store.
+Older versions shipped a `gitlab` skill (`/gitlab`, `/gl-*` shortcuts) that used `curl` + `GITLAB_TOKEN`, plus `glab` for MR creation in `/nova-wrap`. Both are gone; `nova-gitlab` replaces them. `npx nova-spec sync` migrates `config.yml` (a legacy `gitlab.host` becomes `agents.nova-gitlab.host`) and removes the old skill folder if you hadn't modified it. You can drop `GITLAB_TOKEN` from your environment.
 
 ## What lives where
 
-* `lib/forge.js` — generic CLI builder (`gh pr create` / `glab mr create`). Used by `/nova-wrap`.
-* `lib/cli.js → runForge` — exposes `npx nova-spec forge detect / pr-command / term`.
-* `novaspec/skills/gitlab/SKILL.md` — the rich skill (branch, create, review, pipeline, list, merge).
-* `novaspec/templates/pr-body.md` — MR body template, read by both layers.
-* `novaspec/config.yml → forge`, `branch.base`, `branch.types` — configuration.
+* `novaspec/skills/nova-gitlab/SKILL.md` — the agent (operations, hard rules)
+* `.mcp.json` → `mcpServers.gitlab` — server declaration (committed, no secrets)
+* `novaspec/config.yml → agents.nova-gitlab`, `forge`, `branch.*` — configuration
+* `novaspec/templates/pr-body.md` — MR body template
 
 You can override any of these by editing them in place — sync respects local edits via hash-compare.

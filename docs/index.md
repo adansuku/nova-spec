@@ -19,7 +19,7 @@ features:
   - title: Atomic markdown memory
     details: Decisions, gotchas, and services in one-fact-per-file markdown. No DSL, no daemon, no database.
   - title: Jira-first, multi-forge
-    details: Native Jira integration as a skill. Auto-detects GitHub (gh) and GitLab (glab) from your git remote.
+    details: Jira, GitHub and GitLab through MCP agents (nova-jira, nova-github, nova-gitlab) — no API tokens in config. Forge auto-detected from your git remote.
   - title: Auto-sync that doesn't clobber
     details: Hash-compares every framework file on every Claude Code session start. Your local edits are always preserved.
 ---

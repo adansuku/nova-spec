@@ -1,191 +1,166 @@
 ---
-description: Connect nova-spec to Atlassian Jira — token, project, transitions, errors.
+description: Connect nova-spec to Atlassian Jira through the nova-jira agent and the Atlassian MCP server — setup, config, operations, errors.
 ---
 
 # Jira integration
 
-nova-spec ships a deterministic Jira client (`lib/jira.js`) plus a CLI subcommand and a skill that wraps it. Tokens never appear in shell commands; auth is handled inside the Node client.
+Everything Jira-related goes through **`nova-jira`**, a thin agent (a skill in `novaspec/skills/nova-jira/SKILL.md`) whose only job is to call the tools of the **Atlassian remote MCP server**. There is no REST client, no `curl`, and no API token anywhere in nova-spec: authentication is OAuth, handled by the MCP server and your AI runtime.
+
+See [MCP agents](mcp.md) for how the three agents (`nova-jira`, `nova-github`, `nova-gitlab`) fit together.
 
 ## Setup
 
-### 1. Get an API token
+### 1. Declare the MCP server
 
-[id.atlassian.com/manage-profile/security/api-tokens](https://id.atlassian.com/manage-profile/security/api-tokens)
+If you ran `npx nova-spec init` and chose Jira, this is already done: the installer merged an `atlassian` server into your project's `.mcp.json`:
 
-Tokens are scoped to the user, not to the project. Set it once, use it for any Jira instance you have access to.
-
-### 2. Export it in your shell
-
-```bash
-# ~/.zshrc or ~/.bashrc
-export JIRA_API_TOKEN="<your-token>"
+```json
+{
+  "mcpServers": {
+    "atlassian": { "type": "http", "url": "https://mcp.atlassian.com/v2/mcp" }
+  }
+}
 ```
 
-Or use a secret manager (1Password CLI, direnv, etc.) — anything that puts `JIRA_API_TOKEN` in the env where Claude Code runs.
+Otherwise (or if you switched `ticket_system` to `jira` later), run:
+
+```bash
+npx nova-spec mcp
+```
+
+It reads `novaspec/config.yml` and merges the servers you need into `.mcp.json`. `.mcp.json` contains no secrets and is meant to be committed, so the whole team shares it.
+
+For a **global** install (`~/.claude`) `.mcp.json` doesn't apply — the installer prints the equivalent command instead:
+
+```bash
+claude mcp add --scope user --transport http atlassian https://mcp.atlassian.com/v2/mcp
+```
+
+### 2. Authenticate
+
+Open Claude Code in the repo and run:
+
+```text
+/mcp
+```
+
+Pick `atlassian` and complete the OAuth flow in the browser. Each developer authenticates with their own Atlassian account — nothing personal is stored in the repo.
 
 ### 3. Configure `novaspec/config.yml`
 
 ```yaml
 ticket_system: jira
 
-jira:
-  skill: jira-integration
-  url: https://your-workspace.atlassian.net   # no trailing slash
-  project: PROJ                                # default project key
-  email: you@example.com                       # the email tied to the token
-  token: ${JIRA_API_TOKEN}                     # env-var reference
-
-  token: ${JIRA_API_TOKEN}                     # env-var reference
-
-  transitions:
-    in_progress: "31"                          # used by /nova-start → "In Progress"
+agents:
+  nova-jira:
+    mcp_server: "atlassian"                 # server name in .mcp.json
+    site: "your-workspace.atlassian.net"    # site host, used as cloudId by the MCP tools
+    project: "PROJ"                         # default project key
+    transitions:                            # transition name or id
+      in_progress: "In Progress"            # used by /nova-start
+      on_pr: "Code Review"                  # used by /nova-wrap, when the PR/MR is opened
 ```
 
-If you ran `npx nova-spec init` and chose Jira, this is generated for you.
+`npx nova-spec init` asks for the site and project key and writes this block for you. Transitions default to the names `"In Progress"` and `"Code Review"`.
 
-### 4. Discover the right `in_progress` transition ID
+### 4. Transitions: name or id
 
-Workflow transition IDs are workflow-specific. Run:
+Each value under `transitions:` can be a transition **name** or **id**. `nova-jira` matches it (case-insensitive) against the available transitions' names and destination statuses. If nothing matches — your workflow calls it "Doing", "En progreso", "In Review"… — the agent shows the available transitions, asks you which one to use, applies it, and **persists its name** in `novaspec/config.yml` so you're not asked again.
 
-```bash
-npx nova-spec jira transitions PROJ-1
+To inspect what's reachable from a ticket's current status:
+
+```text
+/nova-jira transitions PROJ-42
 ```
 
-This prints every transition reachable from the current status of `PROJ-1`. Pick the one that takes the ticket to your **"In Progress"** column (sometimes named "Doing", "En progreso", "Active", etc.) and put its ID in `transitions.in_progress`.
+### What nova-spec moves, and what it doesn't
 
-If the key is missing when `/nova-start` runs, the framework lists available transitions and asks you which one to use, then persists the chosen ID in `novaspec/config.yml` automatically.
+* `/nova-start` assigns the ticket to you and moves it to **`in_progress`**.
+* `/nova-wrap` moves it to **`on_pr`** ("Code Review") once the PR/MR is open.
+* **Done** is not nova-spec's job: Jira's native GitHub/GitLab integration moves the ticket when the PR/MR merges.
 
-### Important: nova-spec only manages the "start" transition
-
-`/nova-start` moves the ticket to **"In Progress"** and assigns it to you.
-After that, ticket state is yours to manage — nova-spec does not touch Jira again.
-
-## The skill: two modes in one
-
-Everything Jira-related goes through a single skill: `novaspec/skills/jira-integration/SKILL.md`. It has two modes of operation:
+## The agent: two modes in one
 
 ### Framework mode (automatic — used by `/nova-*` commands)
 
-The framework's slash commands invoke the deterministic CLI behind the scenes. Tokens are never visible to the LLM — they live inside the Node process and go straight to the `Authorization` header.
-
-```bash
-# Read a ticket (used by /nova-start)
-npx nova-spec jira get PROJ-42
-
-# Assign ticket to current user (used by /nova-start)
-npx nova-spec jira assign PROJ-42 me
-
-# List available transitions for a ticket
-npx nova-spec jira transitions PROJ-42
-
-# Transition a ticket to In Progress (used by /nova-start)
-npx nova-spec jira transition PROJ-42 31
-```
-
-Output is JSON. Exit codes are deterministic:
-
-| Code | Meaning |
+| Command | `nova-jira` operations |
 |---|---|
-| 0 | Success |
-| 1 | Generic error (network, parse) |
-| 2 | Usage error |
-| 401 | Invalid credentials |
-| 404 | Ticket not found |
+| `/nova-start <TICKET>` | **get** → **assign `<TICKET>` me** (if unassigned) → **transition `<TICKET>` in_progress** |
+| `/nova-wrap` | **transition `<TICKET>` on_pr**, optionally **comment** with the PR/MR link (confirmed first) |
+
+The framework writes are part of the flow you already started, so they don't ask for confirmation.
 
 ### User mode (interactive — invoke directly)
 
-For ad-hoc operations the skill exposes slash commands you can invoke yourself:
-
 ```text
-/jira                    # interactive menu
-/jira show <TICKET>      # show ticket details (formatted)
-/jira list               # your open tickets
-/jira improve <TICKET>   # detect quality gaps, ask 2-4 questions, update via API
-/jira comment <TICKET>   # add a comment
-/jira transitions <TICKET>  # list reachable transitions (debug)
+/nova-jira                         # interactive menu
+/nova-jira show <TICKET>           # show ticket details (formatted)
+/nova-jira list                    # your open tickets in the project
+/nova-jira improve <TICKET>        # detect quality gaps, ask 2-4 questions, update the ticket
+/nova-jira comment <TICKET>        # add a comment (confirmed first)
+/nova-jira transitions <TICKET>    # list reachable transitions (debug config)
 ```
 
-The headline feature is **`/jira improve`** — when you have a vague ticket and want to bring it up to scratch, the skill:
+`list` searches with JQL: `project = <project> AND assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC` (max 20).
 
-1. Reads the ticket via the safe CLI.
-2. Evaluates 5 quality criteria: description substance, acceptance criteria, scope clarity, success metric, technical context.
+The headline feature is **`/nova-jira improve`** — when you have a vague ticket and want to bring it up to scratch, the agent:
+
+1. Fetches the ticket through MCP.
+2. Evaluates quality gaps: thin description, no acceptance criteria, unclear scope, unverifiable success criteria, no technical context for feature-sized work.
 3. Cross-references with your repo's `context/services/` and `context/decisions/` to detect what the ticket should mention but doesn't.
 4. Asks you 2-4 trade-off questions to fill the gaps.
-5. Drafts an improved description (Atlassian Document Format).
-6. Shows you a diff and asks for confirmation.
-7. PUTs the new description to Jira.
+5. Drafts an improved description (Context, Scope, Acceptance Criteria, Success metric, Notes).
+6. Shows you before/after and asks: apply / edit / cancel.
+7. Updates the issue description through the MCP server.
 
 You can then run `/nova-start <TICKET>` to begin the formal flow on a properly-specified ticket.
 
-### What the skill explicitly does NOT include
+All user-mode writes (edit, comment, transition) ask for confirmation first. The agent summarizes results — it never dumps raw JSON on you.
 
-`create`, `analyze`, and `plan` are omitted on purpose:
+### What the agent explicitly does NOT include
+
+`create` and `plan` are omitted on purpose:
 
 - **Create a ticket** → use the Jira UI; ticket creation is rare and tooling adds little.
-- **Analyze ticket + repo** → use `/nova-start` + `/nova-spec`. The `close-requirement` skill does the same work with stricter discipline (forces decisions to be closed before writing the spec).
-- **Plan implementation** → use `/nova-spec` + `/nova-plan`. The formal flow writes a real `proposal.md` and `tasks.md` instead of a one-shot draft.
+- **Analyze / plan** → use `/nova-start` + `/nova-spec` + `/nova-plan`. The formal flow writes a real `proposal.md` and `tasks.md` instead of a one-shot draft.
 
-This split keeps the framework's flow as the canonical path for new work and the `jira` skill as the supporting tool for everything around it.
-
-## How commands use it
-
-| Command | Operation |
-|---|---|
-| `/nova-start <TICKET>` | `jira get <TICKET>` + `jira assign me` + `jira transition <in_progress>` (auto) |
-| `/jira show <TICKET>` | `jira get` + formatted output |
-| `/jira list` | curl to `/rest/api/3/search` with `assignee=currentUser()` |
-| `/jira improve <TICKET>` | `jira get` + interactive Q&A + PUT description |
-| `/jira comment <TICKET>` | POST to `/rest/api/3/issue/<KEY>/comment` |
-
-Framework operations bifurcate on `ticket_system`. If it's `none`, neither `/nova-start`'s fetch nor `/nova-wrap`'s transition runs.
-
-User-mode operations work regardless of `ticket_system` — they're invoked manually.
+Framework operations bifurcate on `ticket_system`. If it's `none`, neither `/nova-start`'s fetch nor `/nova-wrap`'s transition runs. User-mode operations work regardless — they're invoked manually.
 
 ## Errors and fixes
 
-### `Jira returned 401 Unauthorized`
+### "nova-jira needs the `atlassian` MCP server"
 
-The token is invalid or expired. Tokens don't auto-rotate but Atlassian sometimes rotates them after security events.
+The server isn't declared, or it's declared but not authenticated, so its tools aren't available to the agent.
 
-**Fix**: regenerate at [id.atlassian.com/manage-profile/security/api-tokens](https://id.atlassian.com/manage-profile/security/api-tokens), update the env var.
+**Fix**: run `npx nova-spec mcp` (adds the server to `.mcp.json`), then `/mcp` in Claude Code and authenticate `atlassian`. Check that `agents.nova-jira.mcp_server` matches the server name in `.mcp.json`.
 
-### `Jira returned 404 for PROJ-42`
+Inside `/nova-start` the flow doesn't block: it falls back to asking you to paste the ticket, and the assign / transition steps are skipped — move the ticket manually.
 
-The ticket doesn't exist, or the project prefix in `config.yml` is wrong.
+### "Jira can't find PROJ-42 (or you have no access)"
 
-**Fix**: confirm the key. Try opening the ticket in a browser first.
+The ticket doesn't exist, the key is wrong, or your Atlassian account can't see it.
 
-### `Jira returned 400 on transition`
+**Fix**: confirm the key and `agents.nova-jira.project`. Try opening the ticket in a browser with the same account you used in `/mcp`.
 
-The `transitions.in_progress` ID is wrong for the current ticket state.
+### The MCP tools reject the site / cloudId
 
-**Fix**: run `npx nova-spec jira transitions PROJ-42` to see what's currently available. Update `jira.transitions.in_progress` in `novaspec/config.yml` with the correct ID.
+`agents.nova-jira.site` is passed as `cloudId`. If a tool rejects it, the agent calls the server's accessible-resources tool once and uses the returned cloud id. If that still fails, check that `site` is the bare host (`your-workspace.atlassian.net`, no `https://`, no trailing slash).
 
-### `Couldn't reach Jira`
+### Transition not found
 
-VPN, firewall, DNS, or your org blocks API access from your network.
+The configured `in_progress` / `on_pr` value doesn't match any transition available from the ticket's current status.
 
-**Fix**: nova-spec falls back to manual paste in `/nova-start` when this happens. The assign and transition steps are skipped — move the ticket manually in Jira.
+**Fix**: nothing to do up front — the agent lists the available transitions, asks you which one to use, and saves it to `novaspec/config.yml`. To check by hand: `/nova-jira transitions PROJ-42`, then edit `agents.nova-jira.transitions`.
 
-### Token visible in command output
+### Migrating from the token-based integration
 
-Should never happen with the CLI — but if you ever see a token in a `curl` command in the chat, that's a bug. The CLI passes the token only via env var to the underlying Node `https.request`. Report it.
-
-## Self-hosted Jira
-
-The CLI uses the standard Jira REST API v3. Self-hosted instances should work as long as:
-
-* Your URL responds to `/rest/api/3/issue/<KEY>` and `/rest/api/3/issue/<KEY>/transitions`
-* Basic Auth with email + token works (for cloud) or PAT (for Data Center)
-* The instance is reachable from your network
-
-If your self-hosted instance uses PAT instead of Basic Auth, you'll need to fork `lib/jira.js` to swap the auth header. The change is one line.
+Older versions used a Node REST client with `JIRA_API_TOKEN`, a `jira:` block (`url`, `email`, `token`, `done_transition_id`) and the `npx nova-spec jira …` CLI. All of that is gone. `npx nova-spec sync` rewrites the old block into `agents.nova-jira` (`url` → `site`; `done` / `on_pr` → `on_pr`; secrets dropped) and configures `.mcp.json`. You can remove `JIRA_API_TOKEN` from your shell rc. See [config.yml → Migration](../reference/config-yml.md#migration-from-older-configs).
 
 ## What lives where
 
-* `lib/jira.js` — the Node client (deterministic, never invokes the LLM)
-* `lib/cli.js` → `runJira` — CLI subcommand
-* `novaspec/skills/jira-integration/SKILL.md` — instructions the agent follows when the ticket-system is Jira
-* `novaspec/config.yml` → `jira:` — your config
+* `novaspec/skills/nova-jira/SKILL.md` — the agent's instructions (operations, hard rules)
+* `.mcp.json` → `mcpServers.atlassian` — the MCP server declaration (committed)
+* `novaspec/config.yml` → `agents.nova-jira` — your config (gitignored)
+* `lib/mcp.js` — server definitions used by `init` / `mcp` / `sync`
 
-You can override any of them; sync preserves your edits.
+You can override the skill; sync preserves your edits.

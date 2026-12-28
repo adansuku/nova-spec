@@ -16,7 +16,7 @@ nova-spec is eleven slash commands plus a small set of supporting pieces. This p
 /nova-start TICKET
        │
        ├─► context-loader (agent)         ── reads stack.md, conventions.md, services, decisions, gotchas
-       └─► jira-integration (skill)       ── npx nova-spec jira get TICKET
+       └─► nova-jira (agent → MCP)        ── get, assign me, transition in_progress
        │
        ▼
 /nova-spec
@@ -43,7 +43,8 @@ nova-spec is eleven slash commands plus a small set of supporting pieces. This p
        │
        ├─► write-decision (skill)         ── if real architectural decision was made
        ├─► update-service-context (skill) ── if a service's public interface changed
-       ├─► forge (CLI)                    ── npx nova-spec forge pr-command  →  gh pr create | glab mr create
+       ├─► nova-github | nova-gitlab      ── find-pr/find-mr, create-pr/create-mr (MCP)
+       ├─► nova-jira (agent → MCP)        ── transition on_pr ("Code Review")
        │
        ▼
 PR open
@@ -52,7 +53,7 @@ PR open
        │   │  Reviewer requests changes             │
        │   ▼                                        │
        │   /nova-rework                             │
-       │   ├─► fetch PR comments (gh / glab)        │
+       │   ├─► fetch PR feedback (forge agent, MCP) │
        │   ├─► generate "## Review fixes (round N)" │
        │   └─► execute tasks (like /nova-build)     │
        │   /nova-review  →  ✓                       │
@@ -80,33 +81,37 @@ Reviewer approves + merges PR
 | [`/nova-rework`](nova-rework.md) | post-PR | Apply reviewer feedback after `/nova-wrap` — fetches comments, executes fixes, pushes |
 | [`/nova-seed`](nova-seed.md) | bootstrap | One-time, on adopting nova-spec on an existing codebase — populates `context/` |
 
-## Team-specific skills (`/jira`, `/gitlab`)
+## MCP agents (`/nova-jira`, `/nova-github`, `/nova-gitlab`)
 
-Two skills cover everything around the formal `/nova-*` flow:
+Three thin agents cover everything around the formal `/nova-*` flow. Each one only calls the tools of its MCP server — see [MCP agents](../integrations/mcp.md):
 
-| Command | Skill | What it does |
+| Command | Agent | What it does |
 |---|---|---|
-| [`/jira show <TICKET>`](../integrations/jira.md) | `jira-integration` | Show ticket details (formatted) |
-| [`/jira list`](../integrations/jira.md) | `jira-integration` | Your open tickets |
-| [`/jira improve <TICKET>`](../integrations/jira.md) | `jira-integration` | Detect quality gaps, ask 2-4 questions, update the ticket in Jira |
-| [`/jira comment <TICKET>`](../integrations/jira.md) | `jira-integration` | Add a comment |
-| [`/gitlab create`](../integrations/gitlab.md) | `gitlab` | Create MR with team-specific template, squash, target branch from config |
-| [`/gitlab review <ID>`](../integrations/gitlab.md) | `gitlab` | Review an MR — fetch, comment, approve |
-| [`/gitlab pipeline`](../integrations/gitlab.md) | `gitlab` | Pipeline status for current branch |
-| [`/gitlab list` / `my` / `assigned`](../integrations/gitlab.md) | `gitlab` | List MRs |
-| [`/gitlab branch <TICKET>`](../integrations/gitlab.md) | `gitlab` | Create branch from a Jira ticket (alternative to `/nova-start`) |
-| [`/gitlab merge <ID>`](../integrations/gitlab.md) | `gitlab` | Merge an MR (squash) |
+| [`/nova-jira show <TICKET>`](../integrations/jira.md) | `nova-jira` | Show ticket details (formatted) |
+| [`/nova-jira list`](../integrations/jira.md) | `nova-jira` | Your open tickets |
+| [`/nova-jira improve <TICKET>`](../integrations/jira.md) | `nova-jira` | Detect quality gaps, ask 2-4 questions, update the ticket in Jira |
+| [`/nova-jira comment <TICKET>`](../integrations/jira.md) | `nova-jira` | Add a comment |
+| [`/nova-jira transitions <TICKET>`](../integrations/jira.md) | `nova-jira` | List reachable transitions (debug config) |
+| [`/nova-github list` / `my` / `review-requested`](../integrations/github.md) | `nova-github` | List PRs |
+| [`/nova-github review <NUMBER>`](../integrations/github.md) | `nova-github` | Review a PR — fetch, comment, approve / request changes |
+| [`/nova-github checks`](../integrations/github.md) | `nova-github` | CI checks for the current branch's PR |
+| [`/nova-github merge <NUMBER>`](../integrations/github.md) | `nova-github` | Merge a PR (squash by default) |
+| [`/nova-gitlab list` / `my` / `assigned`](../integrations/gitlab.md) | `nova-gitlab` | List MRs |
+| [`/nova-gitlab review <IID>`](../integrations/gitlab.md) | `nova-gitlab` | Review an MR — fetch, comment |
+| [`/nova-gitlab pipeline`](../integrations/gitlab.md) | `nova-gitlab` | Pipeline status for current branch |
+| [`/nova-gitlab approve <IID>` / `merge <IID>`](../integrations/gitlab.md) | `nova-gitlab` | Approve or merge an MR |
+| [`/nova-gitlab branch <TICKET>`](../integrations/gitlab.md) | `nova-gitlab` | Create branch from a Jira ticket (alternative to `/nova-start`) |
 
-The same `jira-integration` skill is also used **automatically** by `/nova-start` (to fetch the ticket, assign it, and move it to "In Progress"). One skill, two modes — see [Integrations → Jira](../integrations/jira.md).
+The same agents are also used **automatically**: `nova-jira` by `/nova-start` (fetch, assign, move to "In Progress") and `/nova-wrap` (move to "Code Review"); `nova-github` / `nova-gitlab` by `/nova-wrap` (find / create the PR/MR) and `/nova-rework` (fetch review feedback). One agent, two modes.
 
 ## Pieces in one paragraph
 
 * **Commands** (`novaspec/commands/*.md`) — markdown with imperative instructions for the agent. One per `/nova-*` slash command.
-* **Skills** (`novaspec/skills/<name>/SKILL.md`) — reusable units invoked by commands. Five ship: `close-requirement`, `jira-integration` (Jira: framework primitives + rich agentic ops), `gitlab` (full GitLab MR / pipeline workflow), `write-decision`, `update-service-context`.
+* **Skills** (`novaspec/skills/<name>/SKILL.md`) — reusable units invoked by commands. Six ship: `close-requirement`, `write-decision`, `update-service-context`, and three MCP agents — `nova-jira` (Atlassian MCP), `nova-github` (GitHub MCP), `nova-gitlab` (GitLab MCP).
 * **Agents** (`novaspec/agents/*.md`) — sub-agents that run in their own context window. Two ship: `context-loader` (loads memory at `/nova-start`) and `nova-review-agent` (runs the review).
 * **Guardrails** (`novaspec/guardrails/`) — deterministic preconditions. `checklist.md` lists 7 invariants; `proposal-closed.sh` and `review-checks.sh` are bash scripts that exit non-zero to block.
 * **Templates** (`novaspec/templates/*.md`) — starting shapes for `proposal.md`, `tasks.md`, `commit.md`, `pr-body.md`, `review.md`, `status-report.md`, `ticket-summary.md`.
-* **CLI** (`bin/nova-spec.js` → `lib/`) — `init`, `sync`, `jira`, `forge`, `source`. The CLI is what `npx nova-spec ...` runs; the slash commands invoke it for deterministic operations (Jira API, forge command, source path lookup).
+* **CLI** (`bin/nova-spec.js` → `lib/`) — `init`, `sync`, `mcp`, `forge`, `source`. The CLI is what `npx nova-spec ...` runs; the slash commands invoke it for deterministic local operations (forge detection, PR/MR vocabulary, source path lookup). It never calls an external API.
 
 ## How the agent discovers all this
 

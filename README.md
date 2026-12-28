@@ -42,7 +42,7 @@ If you only use Claude Code for one-off scripts, this is overkill. If you ship t
 npx nova-spec init
 ```
 
-That's it. The interactive wizard asks where to install (global or per-project), which runtime (Claude Code, OpenCode, or both), and optionally your Jira connection. It generates a ready-to-use `config.yml` — no manual editing required.
+That's it. The interactive wizard asks where to install (global or per-project), which runtime (Claude Code, OpenCode, or both), and optionally your Jira site + project and your forge. It generates a ready-to-use `config.yml` and adds the MCP servers it needs to `.mcp.json` — no manual editing, no API tokens. Open Claude Code and run `/mcp` once to authenticate them.
 
 Then open your editor and run your first ticket:
 
@@ -98,23 +98,24 @@ No code yet. The agent classified the work, created the branch, and pulled in on
 
 `quick-fix` tickets skip `/nova-spec` and `/nova-plan`. **Jira ticket reaches "Done" automatically when the PR merges** via Jira's native GitHub / GitLab integration — nova-spec doesn't do that step.
 
-### Team-specific helpers (Jira + GitLab)
+### MCP agents (Jira, GitHub, GitLab)
 
-Two skills are bundled for everything around the `/nova-*` flow:
+All integrations run through MCP servers — no REST clients, no `gh` / `glab`, no API tokens in config. Three thin agents call their server's tools, both inside the `/nova-*` flow and on demand:
 
 | Command | What it does |
 |---|---|
-| `/jira show <TICKET>` | Show ticket details (formatted) |
-| `/jira list` | Your open tickets |
-| `/jira improve <TICKET>` | Detect quality gaps, ask 2-4 questions, update the ticket in Jira |
-| `/jira comment <TICKET>` | Add a comment |
-| `/gitlab create` | Create MR with team-specific body template |
-| `/gitlab review <ID>` | Review an MR — fetch, comment, approve |
-| `/gitlab pipeline` | Pipeline status for current branch |
-| `/gitlab list` / `my` / `assigned` | List MRs |
-| `/gitlab merge <ID>` | Merge an MR |
+| `/nova-jira show <TICKET>` | Show ticket details (formatted) |
+| `/nova-jira list` | Your open tickets |
+| `/nova-jira improve <TICKET>` | Detect quality gaps, ask 2-4 questions, update the ticket in Jira |
+| `/nova-jira comment <TICKET>` | Add a comment |
+| `/nova-jira transitions <TICKET>` | List reachable transitions |
+| `/nova-github list` / `my` / `review-requested` | List PRs |
+| `/nova-github review <NUMBER>` / `checks` / `merge <NUMBER>` | Review a PR, CI status, merge |
+| `/nova-gitlab list` / `my` / `assigned` | List MRs |
+| `/nova-gitlab review <IID>` / `pipeline` | Review an MR, pipeline status |
+| `/nova-gitlab approve <IID>` / `merge <IID>` | Approve or merge an MR |
 
-The same `jira-integration` skill that powers `/nova-start` and `/nova-wrap` also exposes `/jira` for ad-hoc operations. Details: [Jira integration](https://adansuku.github.io/nova-spec/integrations/jira) and [GitLab integration](https://adansuku.github.io/nova-spec/integrations/gitlab).
+`nova-jira` (Atlassian MCP) also powers `/nova-start` and `/nova-wrap`; `nova-github` / `nova-gitlab` (picked by `forge.type`) create the PR/MR in `/nova-wrap` and fetch feedback in `/nova-rework`. Run `npx nova-spec mcp` to (re)generate `.mcp.json` from your config. Details: [MCP agents](https://adansuku.github.io/nova-spec/integrations/mcp), [Jira](https://adansuku.github.io/nova-spec/integrations/jira), [GitHub](https://adansuku.github.io/nova-spec/integrations/github) and [GitLab](https://adansuku.github.io/nova-spec/integrations/gitlab).
 
 ## Customizing the framework
 
@@ -137,7 +138,7 @@ Edit any file under `novaspec/` directly. **There is no separate "custom" folder
 5. **Stack & conventions context** → `context/stack.md` and `context/conventions.md`
    Loaded at the start of every ticket so the agent knows your tech, your patterns, your "we don't do that here". The installer creates both files with comments explaining what to put in them.
 
-Other useful tweaks: forge (`config.yml` → `forge.type`: github/gitlab), branch base (`branch.base`), guardrails (`novaspec/guardrails/*.sh`).
+Other useful tweaks: forge (`config.yml` → `forge.type`: github/gitlab → picks `nova-github` / `nova-gitlab`), Jira transitions (`agents.nova-jira.transitions`), branch base (`branch.base`), guardrails (`novaspec/guardrails/*.sh`).
 
 After any edit, commit it with the team — everyone gets the same flow.
 

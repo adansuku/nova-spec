@@ -13,13 +13,14 @@ The entry point. Turns a ticket key into a working branch with the right context
 ## What it does, in order
 
 1. **Fetches the ticket**. Path depends on `ticket_system` in `config.yml`:
-   - `jira` → invokes the [`jira-integration` skill](../integrations/jira.md), which calls `npx nova-spec jira get PROJ-42`. Validates the key matches `[A-Z][A-Z0-9]+-[0-9]+` first.
+   - `jira` → invokes the [`nova-jira` agent](../integrations/jira.md) (operation **get**), which reads the ticket through the Atlassian MCP server. Validates the key matches `[A-Z][A-Z0-9]+-[0-9]+` first.
    - `none` → asks you to paste title, description, acceptance criteria, comments. No format check on the identifier.
 2. **Classifies the work** into `quick-fix` (<2h, no spec needed), `feature` (2h–3d, full flow), or `architecture` (>3d, requires documented decision in `/nova-wrap`). Picks the more conservative option when torn.
 3. **Identifies affected services** from the ticket text, matched against `context/services/<name>.md`. Asks you if unclear.
 4. **Creates the git branch** following `branch.pattern` (default `{type}/{ticket}-{slug}`), cut from `branch.base` (default `main`). Verifies the working tree is clean and pulls the base branch first.
 5. **Loads context** by invoking the [`context-loader` agent](overview.md) in its own context window. The agent reads `context/stack.md`, `context/conventions.md`, the relevant service files, and 3–5 decisions/gotchas whose names match the ticket scope.
-6. **Prints the summary** using `novaspec/templates/ticket-summary.md` and points you at the next step.
+6. **Assigns and moves the ticket** (only `ticket_system: jira`) — through `nova-jira`: assigns it to you if unassigned, and moves it to `agents.nova-jira.transitions.in_progress` (default `"In Progress"`, matched by name or id) if it isn't there already. If no transition matches, the agent asks which one to use and saves it in `config.yml`.
+7. **Prints the summary** using `novaspec/templates/ticket-summary.md` and points you at the next step.
 
 ## Guardrails
 
@@ -49,9 +50,8 @@ The entry point. Turns a ticket key into a working branch with the right context
 
 | Error | What it means | Fix |
 |---|---|---|
-| `Jira returned 401 Unauthorized` | `JIRA_API_TOKEN` invalid or expired | Regenerate at [id.atlassian.com](https://id.atlassian.com/manage-profile/security/api-tokens), update env var |
-| `Jira returned 404 for PROJ-42` | Ticket doesn't exist or wrong project prefix | Verify the key and `jira.project` in `config.yml` |
-| `Couldn't reach Jira` | Network / VPN issue | Falls back to manual paste — no need to retry |
+| `Jira can't find PROJ-42 (or you have no access)` | Ticket doesn't exist, wrong project prefix, or your account can't see it | Verify the key and `agents.nova-jira.project` in `config.yml` |
+| `Couldn't reach Jira through MCP` | `atlassian` MCP server missing from `.mcp.json` or not authenticated | Run `npx nova-spec mcp`, then `/mcp` in Claude Code. Meanwhile it falls back to manual paste |
 | `Working tree is dirty` | Uncommitted changes | Commit or stash, then re-run |
 | Branch pattern doesn't match `branch.types` | Branch type not in config | Add it to `branch.types` in `config.yml` |
 

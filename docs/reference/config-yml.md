@@ -4,7 +4,7 @@ description: Every key in novaspec/config.yml with its default and effect.
 
 # config.yml reference
 
-`novaspec/config.yml` is your project config. The installer generates it; everything else respects it. **It is gitignored** — each developer's instance gets their own (though you can choose to commit it if your team shares it).
+`novaspec/config.yml` is your project config. The installer generates it; everything else respects it. **It is gitignored** — each developer's instance gets their own (though you can choose to commit it if your team shares it). It contains **no API tokens**: every integration runs through an MCP server declared in `.mcp.json` (see [MCP agents](../integrations/mcp.md)).
 
 ## Full example
 
@@ -19,24 +19,31 @@ branch:
     refactor: refactor
     chore: chore
     architecture: arch
-  ticket_case: upper
-  base: main
+  ticket_case: upper    # upper | lower
+  base: "main"
 
 forge:
-  type: auto
-  cli: auto
+  type: auto    # auto | github | gitlab | none  → picks nova-github / nova-gitlab
 
-ticket_system: jira
+ticket_system: jira    # jira | none  → jira uses nova-jira
 
-jira:
-  skill: jira-integration
-  url: https://your-workspace.atlassian.net
-  project: PROJ
-  email: you@example.com
-  token: ${JIRA_API_TOKEN}
-  transitions:
-    in_progress: "31"   # used by /nova-start → "In Progress"
+agents:
+  nova-jira:
+    mcp_server: "atlassian"
+    site: "your-workspace.atlassian.net"
+    project: "PROJ"
+    transitions:              # transition name or id
+      in_progress: "In Progress"    # /nova-start
+      on_pr: "Code Review"          # /nova-wrap, when the PR/MR is opened
+  nova-github:
+    mcp_server: "github"
+  nova-gitlab:
+    mcp_server: "gitlab"
+    host: "https://gitlab.com"
+
 ```
+
+The canonical template ships as `novaspec/config.example.yml`.
 
 ## `branch:`
 
@@ -47,20 +54,19 @@ Controls how `/nova-start` names the new branch.
 | `branch.pattern` | `{type}/{ticket}-{slug}` | Branch-name template. Tokens: `{type}`, `{ticket}`, `{slug}`. |
 | `branch.types` | (7 entries: `bugfix`, `hotfix`, `feature`, `documentation` → `docs`, `refactor`, `chore`, `architecture` → `arch`) | Map of classification → branch prefix. The **values** are the actual prefixes used; keys are display names. |
 | `branch.ticket_case` | `upper` | `upper` (`PROJ-42`) or `lower` (`proj-42`) for the `{ticket}` token. |
-| `branch.base` | `main` | Branch new ticket branches are cut from. |
+| `branch.base` | `main` | Branch new ticket branches are cut from, and PR/MR target. |
 
 `branch.types` example: `documentation: docs` means tickets classified as "documentation" get a branch starting with `docs/`. Add or rename freely. Whatever values appear here are also accepted by guardrail #1 (`branch-pattern`).
 
 ## `forge:`
 
-Controls PR/MR creation in `/nova-wrap`.
+Selects the forge agent used by `/nova-wrap` (PR/MR creation) and `/nova-rework` (review feedback).
 
 | Key | Default | Effect |
 |---|---|---|
-| `forge.type` | `auto` | `auto` re-detects from `git remote`. `github`, `gitlab`, `none` force a value. |
-| `forge.cli` | `auto` | `auto` picks `gh` or `glab` based on type. Override only if your team installed the CLI under a non-standard name. |
+| `forge.type` | `auto` | `auto` re-detects from `git remote`. `github` → `nova-github`, `gitlab` → `nova-gitlab`, `none` → no agent. |
 
-`forge.type: none` disables PR/MR creation. `/nova-wrap` will commit and tell you to push manually.
+`forge.type: none` disables PR/MR creation. `/nova-wrap` commits and prints the title and body for you to open the PR/MR by hand.
 
 See [Integrations → Forge](../integrations/forge.md).
 
@@ -70,60 +76,85 @@ Switch between Jira fetch and free-form paste in `/nova-start`.
 
 | Value | Behavior |
 |---|---|
-| `jira` | `/nova-start <KEY>` validates regex `[A-Z][A-Z0-9]+-[0-9]+`, calls `npx nova-spec jira get`, assigns the ticket, and moves it to "In Progress". |
-| `none` | No format check, no API call. `/nova-start` asks you to paste content. |
+| `jira` | `/nova-start <KEY>` validates regex `[A-Z][A-Z0-9]+-[0-9]+`, fetches the ticket through `nova-jira`, assigns it, and moves it to `in_progress`. `/nova-wrap` moves it to `on_pr`. |
+| `none` | No format check, no MCP call. `/nova-start` asks you to paste content. |
 
-If the key is missing, behavior defaults to `jira` for backward compat with installs from before this key existed.
+A missing key behaves like `none`. (When migrating a legacy config that had a `jira:` block, `sync` sets it to `jira`.)
 
 See [Customization → Ticket system](../customization/ticket-system.md).
 
-## `jira:`
+## `agents:`
 
-Required when `ticket_system: jira`. Ignored otherwise.
+One block per agent. Each agent is a skill in `novaspec/skills/<name>/` that only calls the tools of its MCP server. `mcp_server` must match a server name in `.mcp.json` — regenerate that file with `npx nova-spec mcp`.
+
+### `agents.nova-jira`
+
+Used when `ticket_system: jira`. Ignored otherwise.
 
 | Key | Default | Effect |
 |---|---|---|
-| `jira.skill` | `jira-integration` | Which skill to invoke. Set to `""` to disable Jira even if `ticket_system: jira`. |
-| `jira.url` | — | Your Jira base URL, no trailing slash. |
-| `jira.project` | — | Default project key. Used for the `<TICKET>` regex anchor and listing endpoints. |
-| `jira.email` | — | The email tied to your API token. |
-| `jira.token` | `${JIRA_API_TOKEN}` | Reference to env var. The CLI resolves `${VAR}` at call time. Never inline the actual token. |
-| `jira.transitions.in_progress` | — | Transition ID for "In Progress". Used by `/nova-start`. If missing, the framework lists available transitions and asks you to pick one, then persists it. |
+| `mcp_server` | `atlassian` | Server name in `.mcp.json`. |
+| `site` | — | Site host (e.g. `your-workspace.atlassian.net`, no scheme), passed as `cloudId` to the Atlassian MCP tools. |
+| `project` | — | Default project key. Used by `/nova-jira list` and in error hints. |
+| `transitions.in_progress` | `In Progress` | Transition name or id applied by `/nova-start`. |
+| `transitions.on_pr` | `Code Review` | Transition name or id applied by `/nova-wrap` when the PR/MR is opened. |
 
-Discover the right `transitions.in_progress` ID with:
-
-```bash
-npx nova-spec jira transitions <some-existing-ticket-key>
-```
+Transitions are matched by id, or by name (case-insensitive) against the transition name or destination status. If nothing matches, the agent asks which one to use and persists its name here. Inspect them with `/nova-jira transitions <TICKET>`.
 
 See [Integrations → Jira](../integrations/jira.md).
+
+### `agents.nova-github`
+
+| Key | Default | Effect |
+|---|---|---|
+| `mcp_server` | `github` | Server name in `.mcp.json`. The server reads `GITHUB_PERSONAL_ACCESS_TOKEN` from your environment. |
+
+See [Integrations → GitHub](../integrations/github.md).
+
+### `agents.nova-gitlab`
+
+| Key | Default | Effect |
+|---|---|---|
+| `mcp_server` | `gitlab` | Server name in `.mcp.json`. |
+| `host` | `https://gitlab.com` | GitLab base URL (no trailing slash). The MCP server is `<host>/api/v4/mcp`. |
+
+See [Integrations → GitLab](../integrations/gitlab.md).
 
 ## How keys are read
 
 Every command that needs config reads `novaspec/config.yml` directly (not from a cache). Edit and the next command sees the change. No restart required.
 
-The CLI side (`nova-spec jira`, `nova-spec forge`) uses a tiny YAML reader in `lib/cli.js` that handles flat scalars and the `parent: \n  key: value` form. **Don't put complex YAML structures** (multi-line strings, anchors, inline JSON) — keep it scalar.
+The CLI side (`nova-spec mcp`, `nova-spec forge`, `sync`) parses it with a regular YAML parser. Malformed YAML is reported, never rewritten.
 
-## Migrations
+## Migration from older configs
 
-When config-yml schema evolves between nova-spec versions, `lib/migrate-config.js` runs idempotent migrations during `sync`. Current ones:
+`lib/migrate-config.js` runs during `sync`. The current migration is structural:
 
 | Migration | Detects | Applies |
 |---|---|---|
-| `add-forge-section` | `forge:` missing | Appends a `forge:` block with `type: auto`, `cli: auto` |
-| `rename-done-transition-id` | `done_transition_id:` present, `transitions:` missing | Adds `transitions.in_progress` placeholder, removes legacy keys |
+| `agents-via-mcp` | No `agents:` block, or a legacy `jira:` / `gitlab:` / `github:` block, or `forge.cli` | Rewrites the whole file in the current schema |
 
-You don't have to do anything — they run automatically. See [Architecture → Sync internals](../architecture/sync-internals.md).
+What it does with legacy keys:
+
+* `jira.url` → `agents.nova-jira.site` (scheme stripped); `jira.project` → `agents.nova-jira.project`
+* `jira.transitions.in_progress` → `transitions.in_progress`; `jira.transitions.on_pr`, `jira.transitions.done` or `done_transition_id` → `transitions.on_pr`
+* `gitlab.host` → `agents.nova-gitlab.host`
+* `ticket_system`, if missing, is set to `jira` when a legacy `jira.url` / `jira.skill` existed (otherwise `none`)
+* **Dropped**: `jira.email`, `jira.token`, `jira.skill`, any `gitlab:` / `github:` token, `forge.cli`
+* `branch:` is kept
+
+Because the file is re-rendered, **comments in the old file are lost**. Right after the migration, `sync` configures `.mcp.json` once (or prints `claude mcp add` commands for a global install). Then run `/mcp` in Claude Code to authenticate.
+
+The migration is idempotent: its output never matches the detection again. You don't have to do anything — it runs automatically. See [Architecture → Sync internals](../architecture/sync-internals.md).
 
 ## What NOT to put in this file
 
-* **Secrets**. Use env vars and reference them with `${VAR}` syntax.
-* **Multi-line YAML** (block scalars, anchors, complex nesting). The reader is intentionally minimal.
-* **Per-developer overrides if you commit the file**. If you commit `config.yml`, treat it as team-shared. Personal overrides go in env vars.
+* **Secrets**. Nothing in nova-spec needs a token in config. Authentication belongs to the MCP servers (OAuth via `/mcp`, or `GITHUB_PERSONAL_ACCESS_TOKEN` in your env for GitHub).
+* **Per-developer overrides if you commit the file**. If you commit `config.yml`, treat it as team-shared.
 
 ## Where it lives
 
 * Path: `novaspec/config.yml`
 * Gitignored: yes (by default — change in `.gitignore` if your team shares one config)
 * Created by: `npx nova-spec init`
-* Read by: every command + skill that needs project settings + the CLI subcommands `jira` and `forge`
+* Read by: every command + agent that needs project settings + the CLI subcommands `mcp`, `forge` and `sync`

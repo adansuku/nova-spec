@@ -15,18 +15,19 @@ Quick reference for installing and managing nova-spec in a team. Built for live 
 npx nova-spec init
 ```
 
-Interactive wizard asks 5 things:
+Interactive wizard asks:
 
 | Prompt | Recommended answer | Why |
 |---|---|---|
 | Scope | `This project only` | Lets the team share customizations via git |
 | Runtime | `Claude Code` (or `Both`) | Symlinks `.claude/` to the framework |
 | Ticket system | `jira` | Enables auto-fetch in `/nova-start` |
-| Jira config | URL + project + email + token | Token from id.atlassian.com → ask installer to validate the "Done" transition |
-| Forge | `Auto-detect from git remote` | Picks `gh` for GitHub, `glab` for GitLab |
+| Jira site + project | `your-workspace.atlassian.net` + `PROJ` | No email, no token — auth is OAuth via MCP |
 | Base branch | `main` | New ticket branches cut from here |
+| Forge | `Auto-detect from git remote` | Picks the `nova-github` agent for GitHub, `nova-gitlab` for GitLab |
+| GitLab URL (only GitLab) | `https://gitlab.com` or your self-hosted URL | MCP server lives at `<url>/api/v4/mcp` |
 
-The installer writes `novaspec/`, `context/` (with onboarding README scaffolding), `.claude/`, `AGENTS.md`, and a SessionStart hook that auto-updates the framework on every IDE start.
+The installer writes `novaspec/`, `context/` (with onboarding README scaffolding), `.claude/`, `AGENTS.md`, `.mcp.json` (MCP servers for the agents — commit it, no secrets inside), and a SessionStart hook that auto-updates the framework on every IDE start.
 
 ### After install on an EXISTING codebase
 
@@ -38,21 +39,25 @@ The installer writes `novaspec/`, `context/` (with onboarding README scaffolding
 
 Scans `package.json`, linter configs, source structure, drafts `stack.md`, `conventions.md`, and `context/services/<svc>.md` per detected service. You approve each draft. 15-30 minutes total. Commit the result; teammates inherit it on `git pull`.
 
-### Required environment variable
+### Authenticate the MCP servers (per developer, one-time)
 
-Each dev sets this once in their shell rc:
+Everything external (Jira, GitHub, GitLab) runs through MCP servers declared in `.mcp.json`. No API tokens in config, no `gh` / `glab` needed. Each dev, once:
+
+```text
+# inside Claude Code
+/mcp
+```
+
+…and authenticates each server listed (`atlassian`, `gitlab` → OAuth in the browser).
+
+**GitHub only**: Claude Code has no OAuth for the GitHub MCP server, so each dev exports a personal token in their shell rc:
 
 ```bash
 # ~/.zshrc or ~/.bashrc
-export JIRA_API_TOKEN="<personal-token-from-id.atlassian.com>"
+export GITHUB_PERSONAL_ACCESS_TOKEN="<personal-token>"
 ```
 
-Get the token at https://id.atlassian.com/manage-profile/security/api-tokens. It's per-person, not shared.
-
-### Required CLIs
-
-- **GitHub**: `brew install gh` then `gh auth login`
-- **GitLab**: `brew install glab` then `glab auth login`
+If `.mcp.json` is missing a server (e.g. you switched `ticket_system` or forge later): `npx nova-spec mcp`.
 
 ---
 
@@ -81,31 +86,40 @@ Side commands:
 | `/nova-diff <path>` | Show what changed upstream for a file you edited locally |
 | `/nova-seed` | **One-time** bootstrap of `context/` from an existing codebase. Run right after `init` on repos with existing code. |
 
-### Team-specific skill commands (Jira + GitLab)
+### MCP agent commands (Jira, GitHub, GitLab)
 
-Outside the `/nova-*` flow, two skills cover ad-hoc operations:
+Outside the `/nova-*` flow, the same three agents the framework uses are exposed for ad-hoc operations. Each one only calls its MCP server.
 
-**Jira** — same skill the framework uses for `/nova-start` and `/nova-wrap`, also exposed for manual use:
-
-| | What it does |
-|---|---|
-| `/jira show <TICKET>` | Show ticket details (formatted) |
-| `/jira list` | Your open tickets |
-| `/jira improve <TICKET>` | Detect quality gaps, ask 2-4 questions, update the ticket |
-| `/jira comment <TICKET>` | Add a comment |
-
-**GitLab** — rich operations beyond what `forge` covers (which is just MR creation):
+**`/nova-jira`** — same agent `/nova-start` and `/nova-wrap` use:
 
 | | What it does |
 |---|---|
-| `/gitlab create` | Create MR with the team's body template + squash + target from `branch.base` |
-| `/gitlab review <ID>` | Fetch + comment + approve an MR |
-| `/gitlab pipeline` | Pipeline status for current branch |
-| `/gitlab list` / `my` / `assigned` | List MRs |
-| `/gitlab branch <TICKET>` | Create branch from Jira ticket (alternative to `/nova-start`) |
-| `/gitlab merge <ID>` | Merge with squash |
+| `/nova-jira show <TICKET>` | Show ticket details (formatted) |
+| `/nova-jira list` | Your open tickets |
+| `/nova-jira improve <TICKET>` | Detect quality gaps, ask 2-4 questions, update the ticket |
+| `/nova-jira comment <TICKET>` | Add a comment |
+| `/nova-jira transitions <TICKET>` | List reachable transitions (debug config) |
 
-Both skills coexist with the framework's automatic flow. They use the same `JIRA_API_TOKEN` env var; GitLab uses its own `GITLAB_TOKEN` for rich ops.
+**`/nova-github`** — same agent `/nova-wrap` / `/nova-rework` use on GitHub:
+
+| | What it does |
+|---|---|
+| `/nova-github list` / `my` / `review-requested` | List PRs |
+| `/nova-github review <NUMBER>` | Review a PR, optionally post the review |
+| `/nova-github checks` | CI checks on the current branch's PR |
+| `/nova-github merge <NUMBER>` | Merge (squash by default) |
+
+**`/nova-gitlab`** — same agent `/nova-wrap` / `/nova-rework` use on GitLab:
+
+| | What it does |
+|---|---|
+| `/nova-gitlab list` / `my` / `assigned` | List MRs |
+| `/nova-gitlab review <IID>` | Review an MR, optionally post notes |
+| `/nova-gitlab pipeline` | Pipeline status for current branch |
+| `/nova-gitlab approve <IID>` / `merge <IID>` | Approve or merge |
+| `/nova-gitlab branch <TICKET>` | Create branch from Jira ticket (alternative to `/nova-start`) |
+
+Every write (comment, approve, merge, edit, transition) is confirmed first.
 
 ---
 
@@ -186,18 +200,17 @@ npx nova-spec sync
 # Get the path to a file inside the installed package (used by /nova-diff)
 npx nova-spec source novaspec/templates/pr-body.md
 
-# Read a Jira ticket from the CLI (debug)
-npx nova-spec jira get PROJ-42
-
-# List Jira transitions for a ticket (to find the right "Done" ID)
-npx nova-spec jira transitions PROJ-42
+# (Re)generate .mcp.json from novaspec/config.yml (existing servers are kept)
+npx nova-spec mcp
 
 # Detect what forge the repo uses
 npx nova-spec forge detect
 
-# Print the right PR creation command for the current forge
-npx nova-spec forge pr-command "<title>" "<body>" "<base>"
+# PR or MR? (vocabulary for the current forge)
+npx nova-spec forge term
 ```
+
+Jira transitions for a ticket (to debug `agents.nova-jira.transitions`): `/nova-jira transitions PROJ-42` inside Claude Code.
 
 Auto-sync logs land at `~/.nova-spec.log` — first place to look when something seems off.
 
@@ -220,14 +233,17 @@ Files you've edited locally are reported as `⚠ NOT updated (you have local edi
 
 ## 7. Troubleshooting (in order of likelihood)
 
-### `Jira returned 401 Unauthorized`
-Token expired. Regenerate at id.atlassian.com → update `JIRA_API_TOKEN` in shell rc → reload.
+### "nova-jira / nova-github / nova-gitlab needs the `<server>` MCP server"
+Server missing from `.mcp.json` or not authenticated. `npx nova-spec mcp` → `/mcp` in Claude Code → authenticate. GitHub: check `GITHUB_PERSONAL_ACCESS_TOKEN` is exported in the shell that launched Claude Code. Meanwhile `/nova-start` and `/nova-rework` fall back to manual paste.
 
-### `Jira returned 404 for PROJ-X`
-Wrong key or wrong project prefix. Verify the key opens in browser, check `novaspec/config.yml` → `jira.project`.
+### `Jira can't find PROJ-X (or you have no access)`
+Wrong key, wrong project prefix, or your Atlassian account can't see it. Verify the key opens in browser, check `novaspec/config.yml` → `agents.nova-jira.project`.
 
-### `gh: command not found` / `glab: command not found`
-Install the forge CLI (`brew install gh` or `brew install glab`) and authenticate.
+### Transition not found ("In Progress" / "Code Review")
+Your workflow uses different names. `nova-jira` lists the available transitions, asks which one to use, and saves it in `agents.nova-jira.transitions`. Nothing to do up front.
+
+### Upgrading from a token-based install
+`npx nova-spec sync` migrates `config.yml` automatically (old `jira:` / `gitlab:` blocks and `forge.cli` → `agents:`; tokens dropped; comments in the old file are lost) and adds the MCP servers to `.mcp.json`. Then `/mcp`. You can remove `JIRA_API_TOKEN` / `GITLAB_TOKEN` from your shell rc.
 
 ### Slash commands don't appear in autocomplete
 1. Restart Claude Code (sometimes caches the listing)
@@ -250,7 +266,7 @@ Run `/nova-diff <path>` — it shows your version vs the package version. Pick `
 ## 8. What does NOT need coordination
 
 - Updating to a new framework version (auto-sync)
-- Each dev has their own Jira token (personal)
+- Each dev authenticates the MCP servers with their own account (`/mcp`)
 - Forge detection (per-repo, via git remote)
 
 ## What DOES need coordination
@@ -276,7 +292,7 @@ A: Sí. Editas `novaspec/commands/nova-wrap.md` directamente. Sync respeta tus e
 A: Merge conflict normal en git. No hay magia adicional — los `.md` son archivos como cualquier otro.
 
 **Q: ¿Y los datos sensibles? ¿Se envía algo a un servidor?**
-A: Cero telemetría. Cero servidor. Cero daemon. Todo vive en `git`. El único request HTTP que hace el framework es contra **vuestro** Jira y contra npmjs.com para sync.
+A: Cero telemetría. Cero servidor. Cero daemon. Todo vive en `git`. El CLI solo habla con npmjs.com para sync. Jira / GitHub / GitLab se consultan desde Claude Code a través de los servidores MCP oficiales de **vuestras** cuentas (declarados en `.mcp.json`, sin tokens en el repo).
 
 **Q: ¿El AI agent puede leer cualquier archivo de mi disco?**
 A: No vía nova-spec. `npx nova-spec source <path>` está sandboxed al paquete instalado; un `../../../etc/passwd` es rechazado.

@@ -12,10 +12,13 @@ The interactive wizard guides you through:
 
 1. **Scope** — install globally (all your projects) or just in the current repo
 2. **Runtime** — Claude Code, OpenCode, or both
-3. **Jira** — optional: URL, project key, email, Done transition ID
+3. **Ticket system** — Jira (site + project key) or none
 4. **Branch** — base branch (default: `main`)
+5. **Forge** — auto-detected from the git remote, GitHub, GitLab (+ URL) or none
 
-It generates a ready-to-use `novaspec/config.yml`. No manual editing required.
+It generates a ready-to-use `novaspec/config.yml` and merges the MCP servers the agents need (`nova-jira` → Atlassian, `nova-github` → GitHub, `nova-gitlab` → GitLab) into `.mcp.json`. No manual editing, no API tokens.
+
+Then open Claude Code and run `/mcp` to authenticate each server (OAuth for Atlassian and GitLab). The GitHub server reads `GITHUB_PERSONAL_ACCESS_TOKEN` from your environment. For a global install, the wizard prints `claude mcp add --scope user …` commands instead of writing `.mcp.json`. To regenerate `.mcp.json` later: `npx nova-spec mcp`.
 
 ---
 
@@ -24,12 +27,13 @@ It generates a ready-to-use `novaspec/config.yml`. No manual editing required.
 ```
 .
 ├── AGENTS.md                    Repo anchor — first thing the agent reads
+├── .mcp.json                    MCP servers for the agents (committed, no secrets)
 ├── notes.md                     Scratch pad
 │
 ├── novaspec/                    Framework content (edit any file directly)
 │   ├── config.yml               Your project config (gitignored)
 │   ├── commands/                /nova-* slash commands
-│   ├── skills/                  Auxiliary skills (Jira, memory, etc.)
+│   ├── skills/                  Agents (nova-jira, nova-github, nova-gitlab) + auxiliary skills
 │   ├── agents/                  Subagents (context-loader, review)
 │   ├── guardrails/              Shared preconditions (bash scripts)
 │   ├── templates/               Artifact templates (PR body, commit, etc.)
