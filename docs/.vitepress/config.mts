@@ -69,9 +69,11 @@ export default defineConfig({
         text: 'Integrations',
         collapsed: true,
         items: [
-          { text: 'Jira', link: '/integrations/jira' },
-          { text: 'GitLab (rich skill)', link: '/integrations/gitlab' },
-          { text: 'Forge (GitHub & GitLab — generic)', link: '/integrations/forge' },
+          { text: 'MCP agents (overview)', link: '/integrations/mcp' },
+          { text: 'Jira (nova-jira)', link: '/integrations/jira' },
+          { text: 'GitHub (nova-github)', link: '/integrations/github' },
+          { text: 'GitLab (nova-gitlab)', link: '/integrations/gitlab' },
+          { text: 'Forge (GitHub & GitLab)', link: '/integrations/forge' },
         ],
       },
 

@@ -12,7 +12,7 @@ The step that makes nova-spec **learn**. Without it, the system has no memory an
 
 ## Modes
 
-`/nova-wrap` detects whether a PR already exists on the current branch and behaves accordingly:
+`/nova-wrap` resolves the forge agent from `forge.type` (`github` → `nova-github`, `gitlab` → `nova-gitlab`, `auto` → detected from the git remote) and asks it (**find-pr** / **find-mr**) whether a PR already exists on the current branch:
 
 - **No PR** → full first-wrap flow (memory + commit + PR + archive).
 - **PR exists** → rework-round flow (optional new decision + commit + push).
@@ -23,13 +23,10 @@ The step that makes nova-spec **learn**. Without it, the system has no memory an
 2. **Updates services** — for each modified service whose **public interface** changed, invokes [`update-service-context`](../architecture/memory-model.md) to rewrite `context/services/<svc>.md` (≤80 lines, replace, never accumulate).
 3. **Captures gotchas** — asks if anything counterintuitive emerged that another developer would rediscover. If yes, adds `context/gotchas/<concept>.md`. Default: don't write — most tickets don't generate a gotcha.
 4. **Commits** — uses `novaspec/templates/commit.md` as the format. Proposes splitting into logical commits if the change is large.
-5. **Opens the PR / MR** — builds the command via the forge abstraction:
-   ```bash
-   npx nova-spec forge pr-command "<title>" "<body>" "<base>"
-   ```
-   This emits `gh pr create ...` for GitHub or `glab mr create ...` for GitLab depending on `forge.type` in `config.yml` (or auto-detection from `git remote`). Title format is `<TICKET-ID>: <title>`. Body uses `novaspec/templates/pr-body.md`.
-6. **Archives the spec** — moves `context/changes/active/<TICKET>/` → `context/changes/archive/<TICKET>/`.
-7. **Prints the final summary** with all artifacts.
+5. **Opens the PR / MR** — through the forge agent over MCP: `nova-github` → **create-pr**, `nova-gitlab` → **create-mr**. Pushes the branch first if it isn't on the remote, shows you title, base and body, and asks for confirmation. Title format is `<TICKET-ID>: <title>`. Body uses `novaspec/templates/pr-body.md`. Base is `branch.base`. With `forge.type: none` it prints title and body so you open it by hand.
+6. **Moves the ticket to Code Review** (only `ticket_system: jira`) — `nova-jira` → transition **on_pr** (`agents.nova-jira.transitions.on_pr`, default `"Code Review"`). Optionally comments the PR/MR link on the ticket (confirmed first). It does **not** move the ticket to Done — Jira's native GitHub/GitLab integration does that on merge.
+7. **Archives the spec** — moves `context/changes/active/<TICKET>/` → `context/changes/archive/<TICKET>/`.
+8. **Prints the final summary** with all artifacts.
 
 ## What it does — rework round (PR exists)
 
@@ -46,16 +43,17 @@ The step that makes nova-spec **learn**. Without it, the system has no memory an
 | 5 | `review.md` contains `✓ Ready for /nova-wrap` |
 | 6 | Superseded decisions are archived (deterministic invariant) |
 
-## The forge abstraction
+## The forge agents
 
-`nova-wrap` never hardcodes `gh`. The CLI handles the differences:
+`nova-wrap` never runs `gh` or `glab`. The forge agent does the work through its MCP server:
 
-| Forge | Command emitted |
-|---|---|
-| `github` | `gh pr create --base <base> --title <t> --body <b>` |
-| `gitlab` | `glab mr create --target-branch <base> --title <t> --description <b> --yes` |
+| Forge | Agent | Operations |
+|---|---|---|
+| `github` | [`nova-github`](../integrations/github.md) | **find-pr**, **create-pr** |
+| `gitlab` | [`nova-gitlab`](../integrations/gitlab.md) | **find-mr**, **create-mr** |
+| `none` | — | Prints title + body for a manual PR/MR |
 
-If the CLI is missing (`gh: command not found`), the command tells you how to install it and offers a manual `git push` + URL fallback.
+If the MCP server isn't available, the command stops and tells you to run `npx nova-spec mcp` and `/mcp`.
 
 GitHub vocabulary is "PR / Pull Request"; GitLab is "MR / Merge Request". `npx nova-spec forge term` returns `PR` or `MR` so user-facing messages match the forge.
 
@@ -102,7 +100,7 @@ If you say "no" to all three prompts, `/nova-wrap` warns: *"we're closing withou
 | Error | Why | Fix |
 |---|---|---|
 | `✗ Review not approved` | `review.md` missing the `✓ Ready for /nova-wrap` line | Run `/nova-review` until verdict is `✓` |
-| `gh: command not found` / `glab: command not found` | Forge CLI not installed | Install [`gh`](https://cli.github.com/) or [`glab`](https://gitlab.com/gitlab-org/cli); the command falls back to `git push` + URL |
+| `nova-github needs the github MCP server` (or `nova-gitlab … gitlab`) | Forge MCP server not in `.mcp.json` or not authenticated | `npx nova-spec mcp`, then `/mcp`. For GitHub, export `GITHUB_PERSONAL_ACCESS_TOKEN` |
 | Superseded decision still at root | Forgot the `git mv` to `archived/` | The guardrail blocks; move with `git mv` |
 
 ## Customizing it
@@ -123,6 +121,6 @@ loop (while reviewer requests changes):
   /nova-wrap     → commit + push (detects PR exists, no new PR)
 ```
 
-[`/nova-rework`](nova-rework.md) fetches the PR comments, generates tasks under
+[`/nova-rework`](nova-rework.md) fetches the PR comments through the forge agent, generates tasks under
 `## Review fixes (round N)` in `tasks.md`, and executes them. Then `/nova-review`
 verifies the result, and `/nova-wrap` commits and pushes the round.

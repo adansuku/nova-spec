@@ -10,17 +10,25 @@ description: Install nova-spec and run your first ticket end to end.
 npx nova-spec init
 ```
 
-The wizard asks five things:
+The wizard asks a handful of things:
 
 | Prompt | What it means |
 |---|---|
 | **Scope** | `project` (only this repo) or `global` (all your projects via `~/.claude`). Pick `project` if your team will share customizations. |
 | **Runtime** | Claude Code, OpenCode, or both. The installer creates symlinks into `.claude/` and/or `.opencode/`. |
 | **Ticket system** | `jira` or `none`. Pick `none` if you paste tickets manually — the format check in `/nova-start` becomes free-form. |
-| **Forge** | `auto`, `github`, `gitlab`, or `none`. Auto-detected from `git remote get-url origin` if you leave it on `auto`. |
+| **Jira site + project** | Only if you picked Jira: your site host (`your-workspace.atlassian.net`) and project key. No email, no token. |
 | **Base branch** | The branch new ticket branches are cut from (default: `main`). |
+| **Forge** | `auto`, `github`, `gitlab`, or `none`. Auto-detected from `git remote get-url origin` if you leave it on `auto`. |
+| **GitLab URL** | Only if the forge is GitLab: `https://gitlab.com` or your self-hosted URL. |
 
-If you pick Jira and `JIRA_API_TOKEN` is in your env, the installer offers to **list your project's transitions via the API** so you can pick "Done" by name instead of guessing the ID.
+Integrations run through **MCP servers**, not API tokens. The installer writes the servers you need into the project's `.mcp.json` (Atlassian for Jira, GitHub or GitLab for the forge). After installing, open Claude Code and run:
+
+```text
+/mcp
+```
+
+to authenticate each one (OAuth in the browser for Atlassian and GitLab; GitHub reads `GITHUB_PERSONAL_ACCESS_TOKEN` from your env). See [Integrations → MCP agents](integrations/mcp.md).
 
 ## 2. What got installed
 
@@ -28,7 +36,7 @@ If you pick Jira and `JIRA_API_TOKEN` is in your env, the installer offers to **
 .
 ├── novaspec/              # framework files — edit any of them in place
 │   ├── commands/          # /nova-* slash commands
-│   ├── skills/            # auxiliary skills (Jira, close-requirement, ...)
+│   ├── skills/            # nova-jira / nova-github / nova-gitlab agents, close-requirement, ...
 │   ├── agents/            # context-loader, nova-review-agent
 │   ├── templates/         # pr-body.md, commit.md, proposal.md, ...
 │   ├── guardrails/        # checklist.md + .sh scripts
@@ -46,6 +54,7 @@ If you pick Jira and `JIRA_API_TOKEN` is in your env, the installer offers to **
 ├── .claude/               # symlinks → ../novaspec/{commands,skills,agents}
 │   └── settings.local.json # SessionStart hook auto-runs `nova-spec sync`
 │
+├── .mcp.json              # MCP servers for the agents (committed, no secrets)
 ├── AGENTS.md              # repo anchor — first thing the agent reads
 └── notes.md               # scratch pad
 ```
@@ -151,7 +160,7 @@ The sync report tells you what was updated, what was skipped because you edited 
 
 ## 7. When something goes wrong
 
-* **Jira returns 401** → regenerate `JIRA_API_TOKEN`. See [Integrations → Jira](integrations/jira.md).
-* **`gh: command not found`** → install GitHub CLI or set `forge.cli` in `config.yml`. See [Integrations → Forge](integrations/forge.md).
+* **"nova-jira / nova-github / nova-gitlab needs the … MCP server"** → run `npx nova-spec mcp`, then `/mcp` in Claude Code. See [Integrations → MCP agents](integrations/mcp.md).
+* **PR/MR not created** → check `forge.type` in `config.yml` and that the forge's MCP server is authenticated. See [Integrations → Forge](integrations/forge.md).
 * **Branch doesn't match the pattern** → check `branch.types` in `config.yml`. See [Reference → config.yml](reference/config-yml.md).
 * **Anything else** → [Troubleshooting](troubleshooting.md).

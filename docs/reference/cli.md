@@ -25,14 +25,16 @@ Prompts:
 1. **Scope** — `project` (current dir) / `global` (`~/.claude`) / `update`
 2. **Runtime** — `claude` / `opencode` / `both`
 3. **Ticket system** — `jira` / `none`
-4. **Jira config** (only if `jira`) — URL, project, email, token validation, transition discovery
+4. **Jira site + project key** (only if `jira`) — no email, no token
 5. **Base branch** — default `main`
 6. **Forge** — auto-detected from `git remote`; you confirm or override
+7. **GitLab URL** (only if the forge is GitLab) — default `https://gitlab.com`
 
 Side effects:
 
 * Copies framework files from the installed package into `novaspec/`
 * Generates `novaspec/config.yml`
+* Merges the MCP servers for the enabled agents (`nova-jira`, `nova-github`, `nova-gitlab`) into the project's `.mcp.json` — existing servers with the same name are never overwritten. Global install prints `claude mcp add --scope user …` commands instead. Skipped for an OpenCode-only runtime. Afterwards, run `/mcp` in Claude Code to authenticate.
 * Creates `.claude/` and/or `.opencode/` symlinks
 * Installs `SessionStart` hook in `.claude/settings.local.json`
 * Creates `context/` scaffolding (project install only): `stack.md`, `conventions.md`, plus `decisions/`, `gotchas/`, `services/`, `changes/active/`, `changes/archive/`
@@ -63,7 +65,7 @@ Steps:
 6. **New in this version** → creates
 7. **Removed upstream and untouched locally** → deletes
 8. **Removed upstream but modified locally** → keeps with warning
-9. Migrates `config.yml` (idempotent)
+9. Migrates `config.yml` (idempotent). If a legacy config is migrated to the MCP agents schema, also configures `.mcp.json` once (see [config.yml → Migration](config-yml.md#migration-from-older-configs))
 10. Refreshes the `SessionStart` hook command (in case it changed)
 11. Regenerates the manifest
 
@@ -71,51 +73,43 @@ Output is sectioned: `+ new`, `↻ updated`, `⚠ NOT updated`, `− removed`, `
 
 See [Architecture → Sync internals](../architecture/sync-internals.md).
 
-## `jira <subcmd> [args...]`
+## `mcp`
 
-Deterministic Jira client. Reads `novaspec/config.yml` for URL/email and resolves `${JIRA_API_TOKEN}` from env.
+(Re)generate the project's `.mcp.json` from `novaspec/config.yml`.
 
 ```bash
-npx nova-spec jira get PROJ-42
-npx nova-spec jira transitions PROJ-42
-npx nova-spec jira transition PROJ-42 41
+npx nova-spec mcp
 ```
 
-Output is JSON. Exit codes:
+Adds one MCP server per active agent:
 
-| Code | Meaning |
-|---|---|
-| 0 | Success |
-| 1 | Generic error |
-| 2 | Usage error |
-| 401 | Invalid credentials |
-| 404 | Ticket not found |
+| Agent | Active when | Server added |
+|---|---|---|
+| `nova-jira` | `ticket_system: jira` | `atlassian` → `https://mcp.atlassian.com/v2/mcp` |
+| `nova-github` | forge resolves to `github` | `github` → `https://api.githubcopilot.com/mcp/` (header reads `${GITHUB_PERSONAL_ACCESS_TOKEN}`) |
+| `nova-gitlab` | forge resolves to `gitlab` | `gitlab` → `<agents.nova-gitlab.host>/api/v4/mcp` |
 
-The token never appears in the command line — Node passes it as an HTTP `Authorization: Basic ...` header internally.
+Server names come from `agents.<name>.mcp_server`. The file is merged: servers that already exist are reported as `= <name> already in .mcp.json (left untouched)`, new ones as `+ <name> added`. Run it after changing `ticket_system`, `forge.type` or the GitLab host, then `/mcp` in Claude Code to authenticate.
 
-See [Integrations → Jira](../integrations/jira.md).
+Exits 1 if `config.yml` is missing, has invalid YAML, or `.mcp.json` isn't valid JSON. Prints "Nothing to write" when no agent is active.
+
+See [Integrations → MCP agents](../integrations/mcp.md).
 
 ## `forge <subcmd> [args...]`
 
-Multi-forge abstraction. Reads `novaspec/config.yml` → `forge:` and falls back to git-remote detection.
+Local forge helpers. Reads `novaspec/config.yml` → `forge:` and falls back to git-remote detection. PR/MR operations are not here — they go through the `nova-github` / `nova-gitlab` agents (MCP).
 
 ```bash
 # What does the repo's remote suggest?
 npx nova-spec forge detect
 # → github | gitlab | bitbucket | (exit 1 if none)
 
-# Build the create-PR command
-npx nova-spec forge pr-command "Title" "Body" "main"
-# → gh pr create --base 'main' --title 'Title' --body 'Body'
-# or
-# → glab mr create --target-branch 'main' --title 'Title' --description 'Body' --yes
-
 # What's the right vocabulary for user-facing messages?
 npx nova-spec forge term
 # → PR (github) or MR (gitlab)
 ```
 
-`/nova-wrap` invokes `pr-command` and `term`. You can use them in your own scripts too.
+`/nova-wrap` invokes `detect` (when `forge.type: auto`) and `term`. You can use them in your own scripts too.
 
 See [Integrations → Forge](../integrations/forge.md).
 
@@ -145,11 +139,8 @@ exit 1 and `✗ Path escapes the nova-spec package`.
 | Code | Where | Meaning |
 |---|---|---|
 | 0 | Any | Success |
-| 1 | Generic | Operation failed (file missing, path escapes, network error, etc.) |
-| 2 | Any | Usage error (bad args, missing config) |
-| 127 | `forge pr-command` | Configured forge CLI (`gh` / `glab`) is not installed |
-| 401 | `jira` | Invalid Jira credentials |
-| 404 | `jira` | Ticket not found |
+| 1 | Generic | Operation failed (file missing, path escapes, invalid `config.yml` / `.mcp.json`, no forge detected, etc.) |
+| 2 | Any | Usage error (bad args) |
 
 ## Implementation map
 
@@ -157,9 +148,10 @@ exit 1 and `✗ Path escapes the nova-spec package`.
 |---|---|
 | `init` | `lib/installer.js` |
 | `sync` | `lib/sync.js` |
-| `jira` | `lib/cli.js` → `runJira` → `lib/jira.js` |
+| `mcp` | `lib/cli.js` → `runMcp` → `lib/mcp.js` |
 | `forge` | `lib/cli.js` → `runForge` → `lib/forge.js` |
 | `source` | `lib/cli.js` → `runSource` |
+| Config schema | `lib/config.js` (`normalizeConfig`, `renderConfig`) |
 | Migrations | `lib/migrate-config.js` (called from `sync`) |
 
 Edit any of these in your project to change CLI behavior — but remember sync hash-compares them too: your edits survive updates.

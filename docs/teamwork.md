@@ -16,6 +16,7 @@ nova-spec is designed to be **the same flow for everyone on the team**, with as 
 | `novaspec/templates/*` | `.opencode/settings.local.json` |
 | `novaspec/guardrails/*` | `.env` |
 | `AGENTS.md`, `CLAUDE.md` | `notes.md` |
+| `.mcp.json` (MCP servers — no secrets) | MCP auth (OAuth via `/mcp`, `GITHUB_PERSONAL_ACCESS_TOKEN`) |
 | `context/stack.md`, `context/conventions.md` | `~/.nova-spec.log` |
 | `context/decisions/`, `context/gotchas/`, `context/services/` | |
 | `context/changes/active/` and `context/changes/archive/` | |
@@ -33,13 +34,12 @@ npx nova-spec init    # detects the existing install, runs `update` mode
 The installer:
 
 1. Detects that `novaspec/` already exists
-2. Asks for personal config (Jira email, runtime preference)
+2. Asks for config (runtime, Jira site + project, forge)
 3. Generates a fresh `config.yml` (the team-wide bits) and `.claude/settings.local.json`
 4. **Does not** touch any of the shared framework files — those are already in the repo
+5. Merges MCP servers into `.mcp.json` — the committed ones are kept as they are
 
-If they need a Jira token, they generate their own at [id.atlassian.com](https://id.atlassian.com/manage-profile/security/api-tokens). Tokens are personal.
-
-After init, `JIRA_API_TOKEN=...` in their shell rc and they're ready. First ticket:
+There are no API tokens to hand out. Each developer opens Claude Code and runs `/mcp` once to authenticate the MCP servers with their own account (Atlassian / GitLab via OAuth). On GitHub, they also export their own `GITHUB_PERSONAL_ACCESS_TOKEN`. Then they're ready. First ticket:
 
 ### First-time bootstrap (only the very first developer to adopt nova-spec)
 
@@ -149,7 +149,7 @@ If your team uses a different branching model (long-lived `develop`, environment
 ## What does NOT need coordination
 
 * **Updating nova-spec** — auto-sync handles it
-* **Picking transition IDs** — each dev has their own Jira token, but the workflow is shared (in `config.yml`)
+* **Picking transitions** — each dev authenticates Jira with their own account; transitions are matched by name (`In Progress` / `Code Review`) and the agent asks + persists if your workflow differs
 * **Choosing a forge** — auto-detected from `git remote`, same for everyone
 
 ## What DOES need coordination
@@ -165,10 +165,12 @@ Some things you might want personally that the team doesn't:
 
 | Thing | Where | Personal or team? |
 |---|---|---|
-| Jira email and token | env + `config.yml` | Personal (different per dev) |
-| Project key | `config.yml` → `jira.project` | Team (shared workflow) |
+| Jira / GitLab authentication | `/mcp` in Claude Code (OAuth) | Personal (different per dev) |
+| GitHub token | `GITHUB_PERSONAL_ACCESS_TOKEN` in your env | Personal (different per dev) |
+| MCP server list | `.mcp.json` | Team (committed) |
+| Jira site + project key | `config.yml` → `agents.nova-jira` | Team (shared workflow) |
+| Jira transitions | `config.yml` → `agents.nova-jira.transitions` | Team (shared workflow) |
 | Forge type | `config.yml` → `forge.type: auto` | Team (auto-detected) |
-| Forge CLI override | `config.yml` → `forge.cli` | Personal usually (but if team mandates, share) |
 | Branch base | `config.yml` → `branch.base` | Team |
 | QA checklist in PR | `templates/pr-body.md` | Team |
 | Personal todo notes | `notes.md` | Personal (gitignored) |

@@ -59,7 +59,9 @@ the user wants reset.
 2. collectPackageFiles(packageRoot)    ← walk the npm package's novaspec/ + framework files
 3. migrateConfig(configPath)           ← idempotent yaml migrations BEFORE
                                          touching state, so a migration crash
-                                         can't leave a stale manifest
+                                         can't leave a stale manifest; if
+                                         agents-via-mcp applied, configure
+                                         .mcp.json once
 4. for each (relPath, srcAbs) in package files:
        resolve currentHash, previousShippedHash, newStockHash
        apply the decision matrix (conservative mode skips when manifest is missing)
@@ -118,12 +120,17 @@ SHA-256. Why not MD5 (which the old design used):
 
 ## Migrations
 
-After applying file updates, `migrateConfig(configPath)` runs idempotent text-level migrations on `config.yml`. Each migration has a `detect` function (heuristic) and an `apply` function. Current ones:
+Before applying file updates (so a crash can't leave the manifest claiming a new version while the config is stale), `migrateConfig(configPath)` runs idempotent migrations on `config.yml`. Each migration has a structural `detect` function (presence/absence of keys in the parsed YAML) and an `apply` function that returns the new file text. Current ones:
 
 | Migration | Trigger | Effect |
 |---|---|---|
-| `add-forge-section` | No `forge:` block exists | Appends `forge:` with `type: auto`, `cli: auto` |
-| `rename-done-transition-id` | `done_transition_id` present, no `transitions:` | Adds `transitions.done` mirror, keeps legacy key |
+| `agents-via-mcp` | No `agents:` block, or a legacy `jira:` / `gitlab:` / `github:` block, or `forge.cli` | Re-renders the file in the current schema (`normalizeConfig` + `renderConfig` in `lib/config.js`). Secrets are dropped; comments in the old file are lost. |
+
+The pre-1.1 text migrations (`add-forge-section`, `rename-done-transition-id`, `rename-transitions-done-to-on-pr`) are gone: any older config, with or without them applied, converges to the current schema through `agents-via-mcp`.
+
+When `agents-via-mcp` applies, sync then runs `configureMcpAfterMigration`: it merges the needed MCP servers into `.mcp.json` (project install) or prints `claude mcp add --scope user …` commands (global install). This step never fails the sync — on error it prints a warning telling you to run `npx nova-spec mcp`.
+
+Malformed YAML is never rewritten: the migration is skipped (`npx nova-spec mcp` reports the parse error).
 
 Idempotency is by detection: if the migration's `detect` returns false (already applied), `apply` doesn't run. Running sync 100 times produces the same `config.yml` as running once.
 

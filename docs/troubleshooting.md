@@ -69,27 +69,28 @@ Your branch isn't `<type>/<TICKET>-<slug>`. Either you ran `/nova-start` from an
 
 **Fix**: check `novaspec/config.yml` → `branch.types` and add or rename. Or run `/nova-start <TICKET>` from a clean branch — the framework creates the right one.
 
-### `Jira returned 401 Unauthorized`
+### `Couldn't reach Jira through MCP` / "nova-jira needs the `atlassian` MCP server"
 
-`JIRA_API_TOKEN` is invalid or expired.
+The Atlassian MCP server isn't declared in `.mcp.json`, isn't authenticated, or `agents.nova-jira.mcp_server` doesn't match its name.
 
 **Fix**:
-1. Go to [id.atlassian.com/manage-profile/security/api-tokens](https://id.atlassian.com/manage-profile/security/api-tokens)
-2. Create a new token
-3. Update `JIRA_API_TOKEN` in your shell rc (`~/.zshrc` / `~/.bashrc` / direnv / 1Password CLI)
-4. Reload the shell or restart Claude Code
+1. `npx nova-spec mcp` — adds the `atlassian` server to `.mcp.json` from your `config.yml`
+2. Open Claude Code, run `/mcp`, authenticate `atlassian` (OAuth in the browser)
+3. Re-run `/nova-start`
 
-### `Jira returned 404 for PROJ-42`
+Meanwhile, nova-spec falls back to manual paste — paste the ticket content when prompted. The assign / transition steps are skipped; move the ticket by hand.
 
-Wrong key or wrong project prefix.
+### `Jira can't find PROJ-42 (or you have no access)`
 
-**Fix**: confirm the key opens in the browser. If yes, check `jira.project` in `config.yml` matches.
+Wrong key, wrong project prefix, or the Atlassian account you authenticated with can't see the ticket.
 
-### `Couldn't reach Jira`
+**Fix**: confirm the key opens in the browser with that account. If yes, check `agents.nova-jira.project` (and `site`) in `config.yml`.
 
-Network or VPN.
+### Transition not found
 
-**Fix**: nova-spec falls back to manual paste — paste the ticket content when prompted. Re-running won't help if the network is the issue.
+`agents.nova-jira.transitions.in_progress` (or `on_pr`) doesn't match any transition available from the ticket's current status — your workflow may call it "Doing", "En progreso", "In Review"…
+
+**Fix**: nothing up front. `nova-jira` lists the available transitions, asks which one to use, and saves its name in `config.yml`. To inspect by hand: `/nova-jira transitions <TICKET-KEY>`.
 
 ## /nova-spec
 
@@ -167,23 +168,17 @@ Guardrail #5 needs the literal line `✓ Ready for /nova-wrap` in `review.md`.
 
 **Fix**: run `/nova-review` until the verdict is `✓`. Don't fake it by editing `review.md` — the next dev reading the archive will be confused.
 
-### `gh: command not found` / `glab: command not found`
+### "nova-github / nova-gitlab needs the … MCP server"
 
-The forge CLI for your repo isn't installed.
+The forge's MCP server isn't declared or authenticated, so the PR/MR can't be created.
 
-**Fix**: install it ([gh](https://cli.github.com/), [glab](https://gitlab.com/gitlab-org/cli)) and authenticate. Or set `forge.type: none` in config and push manually.
+**Fix**: `npx nova-spec mcp`, then `/mcp` in Claude Code. For GitHub, export `GITHUB_PERSONAL_ACCESS_TOKEN` in the shell that launches Claude Code. Or set `forge.type: none` in config and open the PR/MR by hand. See [Integrations → MCP agents](integrations/mcp.md).
 
-### Jira returns 400 on the "In Progress" transition
+### Ticket not moved to "Code Review"
 
-The `transitions.in_progress` ID is wrong for the current ticket state.
+Same as [Transition not found](#transition-not-found) above, for `agents.nova-jira.transitions.on_pr`. The agent asks and persists the right one.
 
-**Fix**:
-```bash
-npx nova-spec jira transitions <TICKET-KEY>
-```
-Pick the transition that takes the ticket to your "In Progress" column. Update `jira.transitions.in_progress` in config.
-
-> nova-spec only manages the "start" transition (assign + In Progress in `/nova-start`). All other Jira state changes are yours to handle manually.
+> nova-spec moves the ticket twice: "In Progress" in `/nova-start` and "Code Review" in `/nova-wrap`. "Done" is handled by Jira's native GitHub/GitLab integration on merge.
 
 ### Superseded decision still at root
 
@@ -206,9 +201,9 @@ The review loop is:
 /nova-wrap     → commit + push (detects PR exists, no new PR)
 ```
 
-[`/nova-rework`](flow/nova-rework.md) fetches PR comments via `gh` / `glab`, generates a `## Review fixes (round N)` section in `tasks.md`, and executes the fixes. Then `/nova-review` verifies them and `/nova-wrap` commits and pushes.
+[`/nova-rework`](flow/nova-rework.md) fetches PR comments through the forge agent (`nova-github` / `nova-gitlab`, MCP), generates a `## Review fixes (round N)` section in `tasks.md`, and executes the fixes. Then `/nova-review` verifies them and `/nova-wrap` commits and pushes.
 
-Or pass the feedback inline if `gh` / `glab` isn't auth'd:
+Or pass the feedback inline if the forge's MCP server isn't available:
 
 ```text
 /nova-rework "usar Result<T,E> en lugar de throw, y añadir test para email vacío"

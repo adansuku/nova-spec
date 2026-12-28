@@ -23,7 +23,7 @@ need after a reviewer asks for changes.
 You **could** edit `tasks.md` by hand and run `/nova-build` again, but
 that's fragile and easy to mishandle. `/nova-rework`:
 
-- Fetches PR comments via `gh` or `glab` (or accepts paste)
+- Fetches PR/MR review feedback through the forge agent — `nova-github` / `nova-gitlab` → **feedback**, over MCP (or accepts paste)
 - Translates each actionable comment into a task in a new `## Review fixes (round N)` section
 - Executes the new tasks with the same self-check discipline as `/nova-build`
 - Re-runs deterministic checks (`review-checks.sh`)
@@ -32,14 +32,14 @@ that's fragile and easy to mishandle. `/nova-rework`:
 
 - **Doesn't commit or push.** Run `/nova-review` then `/nova-wrap` — wrap detects the existing PR and only commits + pushes.
 - **Doesn't create a new PR.** `/nova-wrap` pushes to the existing branch, which updates the PR automatically.
-- **Doesn't touch Jira.** Ticket state is managed manually after `/nova-start` sets it to "In Progress".
+- **Doesn't touch Jira.** `/nova-wrap` already moved the ticket to "Code Review" when it opened the PR; it stays there across rework rounds.
 
 ## Typical session
 
 ```text
 > /nova-rework
 
-[fetches gh pr view --comments]
+[nova-github → feedback (GitHub MCP)]
 [generates 3 tasks under "## Review fixes (round 1)"]
 
 Show user:
@@ -102,15 +102,15 @@ through PR comments.
 You don't do anything special. When they approve and merge the PR, the merge
 commit lands on `main` (or your `branch.base`) and **you're done with the ticket.**
 
-Jira state after that is yours to manage — move it to Done manually or via your
-team's forge integration.
+Moving the Jira ticket to Done is not nova-spec's job — Jira's native
+GitHub/GitLab integration does it on merge (or move it manually).
 
 ## Errors you may see
 
 | Error | Cause | Fix |
 |---|---|---|
 | `No PR found on current branch` | `/nova-wrap` wasn't run, or branch isn't pushed | Run `/nova-wrap` first |
-| `gh: command not found` | GitHub CLI missing | Install `gh` or paste the review comments manually |
+| `nova-github needs the github MCP server` (or `nova-gitlab …`) | Forge MCP server missing or not authenticated | `npx nova-spec mcp` + `/mcp`, or paste the review comments manually |
 | `Deterministic checks failed` (lint/tests) | The fix broke something | Read the script output, address, retry |
 | `tasks.md not found` | Quick-fix ticket without `tasks.md` | `/nova-rework` creates one with just the review-fixes section |
 

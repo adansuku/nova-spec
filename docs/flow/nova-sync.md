@@ -37,7 +37,7 @@ Which performs, in order:
 4. Detects files removed upstream:
    - Local hash matches previously-shipped → **remove**
    - Local hash differs → **keep** with warning
-5. Runs idempotent migrations on `novaspec/config.yml` (e.g. adding new sections).
+5. Runs idempotent migrations on `novaspec/config.yml` (e.g. rewriting a legacy token-based config into the `agents:` / MCP schema, then configuring `.mcp.json` once — see [config.yml → Migration](../reference/config-yml.md#migration-from-older-configs)).
 6. Refreshes the `SessionStart` hook command (so any change to it propagates).
 7. Refreshes runtime symlinks under `.claude/` and `.opencode/` (recreates them
    if a previous Windows install fell back to copying).
