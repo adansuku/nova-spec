@@ -42,6 +42,21 @@ In `novaspec/config.yml`:
 - Types: bugfix, hotfix, feature, documentation, refactor, chore, architecture
 - Base branch: `main`
 
+## Integrations (MCP agents)
+
+Jira, GitHub and GitLab are reached **only through MCP servers** — no REST calls, no
+`gh`/`glab`, no API tokens in config. Each integration is a thin agent (a skill that only
+calls its MCP server's tools):
+
+| Agent | Selected by | MCP server (`.mcp.json`) |
+|---|---|---|
+| `nova-jira` | `ticket_system: jira` | Atlassian — `https://mcp.atlassian.com/v2/mcp` (OAuth) |
+| `nova-github` | `forge.type: github` / detected | GitHub — `https://api.githubcopilot.com/mcp/` (`GITHUB_PERSONAL_ACCESS_TOKEN` env) |
+| `nova-gitlab` | `forge.type: gitlab` / detected | GitLab — `<host>/api/v4/mcp` (OAuth) |
+
+Per-agent settings live in `novaspec/config.yml → agents.<name>`. `npx nova-spec mcp`
+(re)writes `.mcp.json` from that config; then run `/mcp` in Claude Code to authenticate.
+
 ## Memory structure
 
 ```

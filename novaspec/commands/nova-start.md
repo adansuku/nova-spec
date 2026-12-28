@@ -19,7 +19,7 @@ Don't implement anything. Don't propose a spec. Just orchestrate.
 ### 1. Get the ticket
 
 Read `novaspec/config.yml` → `ticket_system`. It's one of:
-- `jira` — fetch the ticket from Jira via the `jira-integration` skill
+- `jira` — fetch the ticket via the `nova-jira` agent (Atlassian MCP)
 - `none` (or missing key) — no tracker; user pastes content
 
 #### If `ticket_system: jira`
@@ -27,16 +27,15 @@ Read `novaspec/config.yml` → `ticket_system`. It's one of:
 Validate `$ARGUMENTS` matches `[A-Z][A-Z0-9]+-[0-9]+` (e.g. `PROJ-123`).
 If not, refuse and ask for a properly-formatted ticket key.
 
-Invoke the `jira-integration` skill, which runs `npx nova-spec jira get <TICKET>`. Error handling by exit code:
+Invoke the `nova-jira` skill → operation **get `<TICKET>`**. It only uses the MCP server
+named in `agents.nova-jira.mcp_server`. Outcomes:
 
-- **Exit 401** — invalid credentials. Tell the user:
-  > "Jira returned 401 Unauthorized. Regenerate your API token at https://id.atlassian.com/manage-profile/security/api-tokens and update `JIRA_API_TOKEN`."
-  Do NOT retry. Stop.
-- **Exit 404** — ticket not found:
-  > "Jira returned 404 for `<TICKET>`. Check the key and `jira.project` in `novaspec/config.yml`."
+- **Not found / no access** — tell the user:
+  > "Jira can't find `<TICKET>` (or you have no access). Check the key and `agents.nova-jira.project` in `novaspec/config.yml`."
   Stop.
-- **Network / timeout / other** — fall back to manual paste:
-  > "Couldn't reach Jira. Paste the ticket title, description, AC, and relevant comments and I'll continue."
+- **MCP server unavailable or not authenticated** — tell the user to run
+  `npx nova-spec mcp` and `/mcp`, then fall back to manual paste:
+  > "Couldn't reach Jira through MCP. Paste the ticket title, description, AC, and relevant comments and I'll continue."
 
 #### If `ticket_system: none` (or missing)
 
@@ -63,16 +62,12 @@ State your classification with brief reasoning.
 
 Only if `ticket_system: jira`:
 
-- If the ticket is unassigned, assign it to the current user:
-  ```bash
-  npx nova-spec jira assign <TICKET> me
-  ```
-- Transition to "In Progress" (or equivalent — "Doing", "En progreso", etc.) if not already there:
-  ```bash
-  npx nova-spec jira transition <TICKET> <in_progress-id>
-  ```
-  Read the transition ID from `novaspec/config.yml` → `jira.transitions.in_progress`.
-  If the key is missing, list available transitions and ask the user which one means "In Progress", then persist it in `novaspec/config.yml`.
+Through the `nova-jira` agent (MCP only):
+
+- If the ticket is unassigned → operation **assign `<TICKET>` me**.
+- If it isn't already in progress → operation **transition `<TICKET>` in_progress**.
+  The target comes from `agents.nova-jira.transitions.in_progress` (name or id). If it
+  doesn't match any available transition, the agent asks and persists the answer.
 
 Skip silently if the ticket is already assigned and already in progress.
 

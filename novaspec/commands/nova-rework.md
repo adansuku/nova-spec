@@ -39,17 +39,13 @@ abort and tell the user `/nova-wrap` first.
 **If `$ARGUMENTS` is non-empty**, treat its content as the review
 feedback. Skip the rest of this step and go to step 2.
 
-**If `$ARGUMENTS` is empty**, fetch from the PR:
+**If `$ARGUMENTS` is empty**, fetch from the PR through the forge agent
+(MCP only — never `gh` / `glab`):
 
-```bash
-# GitHub:
-gh pr view --json url,number,reviews,comments
+- GitHub → `nova-github` → **feedback**
+- GitLab → `nova-gitlab` → **feedback**
 
-# GitLab:
-glab mr view --output json
-```
-
-If neither CLI is configured / the call fails, ask the user to **paste**
+If the MCP server isn't available or the call fails, ask the user to **paste**
 the review feedback they want addressed.
 
 ### 2. Detect the round number

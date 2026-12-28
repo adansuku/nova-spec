@@ -9,7 +9,8 @@
 //   - sync removes upstream-deleted files only when untouched
 //   - ensureSessionStartHook is idempotent and preserves other hooks
 //   - migrateConfig is idempotent
-//   - forge detection / command building
+//   - forge detection
+//   - config normalization + MCP server generation
 
 const fs = require('fs');
 const path = require('path');
@@ -18,7 +19,8 @@ const assert = require('assert');
 
 const sync = require('../lib/sync.js');
 const { migrateConfig } = require('../lib/migrate-config.js');
-const { detectForge, buildPrCommand } = require('../lib/forge.js');
+const { detectForge } = require('../lib/forge.js');
+const yaml = require('js-yaml');
 
 let pass = 0;
 let fail = 0;
@@ -98,19 +100,23 @@ test('ensureSessionStartHook preserves user hooks and is idempotent', () => {
   assert.strictEqual(novaHooks.length, 1, 'nova hook must appear exactly once');
 });
 
-// 4. migrateConfig adds forge section idempotently
-test('migrateConfig adds forge section if missing and is idempotent', () => {
+// 4. migrateConfig upgrades a minimal config to the agents schema, idempotently
+test('migrateConfig adds forge + agents to a minimal config and is idempotent', () => {
   const dir = tmpDir();
   const cfg = path.join(dir, 'config.yml');
-  fs.writeFileSync(cfg, 'branch:\n  base: main\n');
+  fs.writeFileSync(cfg, 'branch:\n  base: develop\n');
 
-  migrateConfig(cfg);
+  const first = migrateConfig(cfg);
+  assert.deepStrictEqual(first.applied, ['agents-via-mcp']);
   const text = fs.readFileSync(cfg, 'utf8');
-  assert.ok(/^forge:/m.test(text), 'forge section should be added');
+  const parsed = yaml.load(text);
+  assert.strictEqual(parsed.branch.base, 'develop', 'branch.base must survive');
+  assert.strictEqual(parsed.forge.type, 'auto');
+  assert.ok(parsed.agents['nova-jira'], 'agents.nova-jira must exist');
 
-  migrateConfig(cfg);
-  const text2 = fs.readFileSync(cfg, 'utf8');
-  assert.strictEqual(text, text2, 'second migration must be a no-op');
+  const second = migrateConfig(cfg);
+  assert.deepStrictEqual(second.applied, [], 'second migration must be a no-op');
+  assert.strictEqual(fs.readFileSync(cfg, 'utf8'), text);
 });
 
 // 5. forge.detectForge returns null outside a git repo
@@ -120,12 +126,35 @@ test('detectForge returns null when origin is unavailable', () => {
   assert.strictEqual(result, null);
 });
 
-// 6. forge.buildPrCommand emits the right CLI per forge
-test('buildPrCommand emits gh for github and glab for gitlab', () => {
-  const gh = buildPrCommand({ forge: 'github', title: 't', body: 'b', base: 'main' });
-  const gl = buildPrCommand({ forge: 'gitlab', title: 't', body: 'b', base: 'main' });
-  assert.ok(gh.startsWith('gh pr create'), 'github → gh pr create');
-  assert.ok(gl.startsWith('glab mr create'), 'gitlab → glab mr create');
+// 6. buildMcpServers picks servers from ticket_system + forge; writeMcpJson merges
+test('buildMcpServers + writeMcpJson generate and merge .mcp.json without clobbering', () => {
+  const { normalizeConfig } = require('../lib/config.js');
+  const { buildMcpServers, writeMcpJson } = require('../lib/mcp.js');
+
+  const cfg = normalizeConfig({
+    ticket_system: 'jira',
+    agents: { 'nova-gitlab': { host: 'https://repo.example.com/' } },
+  });
+  const gl = buildMcpServers(cfg, 'gitlab');
+  assert.deepStrictEqual(Object.keys(gl).sort(), ['atlassian', 'gitlab']);
+  assert.strictEqual(gl.gitlab.url, 'https://repo.example.com/api/v4/mcp');
+  assert.strictEqual(gl.atlassian.type, 'http');
+
+  const gh = buildMcpServers(normalizeConfig({ ticket_system: 'none' }), 'github');
+  assert.deepStrictEqual(Object.keys(gh), ['github']);
+  assert.ok(!JSON.stringify(gh).match(/ghp_|glpat-/), 'no literal secrets');
+
+  const dir = tmpDir();
+  fs.writeFileSync(
+    path.join(dir, '.mcp.json'),
+    JSON.stringify({ mcpServers: { gitlab: { type: 'http', url: 'https://custom/mcp' }, other: {} } }),
+  );
+  const { added, kept } = writeMcpJson(dir, gl);
+  assert.deepStrictEqual(added, ['atlassian']);
+  assert.deepStrictEqual(kept, ['gitlab']);
+  const written = JSON.parse(fs.readFileSync(path.join(dir, '.mcp.json'), 'utf8'));
+  assert.strictEqual(written.mcpServers.gitlab.url, 'https://custom/mcp', 'existing server untouched');
+  assert.ok(written.mcpServers.other, 'unrelated servers preserved');
 });
 
 // 7. proposal-closed guardrail flags TBD
@@ -199,48 +228,29 @@ test('sync preserves user edits and updates untouched files', async () => {
   );
 });
 
-// 9. REGRESSION: js-yaml parses config.yml correctly (replaces broken extractYamlScalar)
-test('config.yml parses with all keys reachable (regression: \\Z + \\s* bugs)', () => {
-  // Build a config that mimics what the installer writes — jira: is the last block
+// 9. The rendered config.yml round-trips through js-yaml with every key reachable
+test('renderConfig output parses back to the normalized config', () => {
+  const { normalizeConfig, renderConfig } = require('../lib/config.js');
   const dir = tmpDir();
   const novaspec = path.join(dir, 'novaspec');
   fs.mkdirSync(novaspec, { recursive: true });
 
-  const configText = [
-    'branch:',
-    '  base: "main"',
-    '',
-    'forge:',
-    '  type: "github"',
-    '  cli: "auto"',
-    '',
-    'ticket_system: "jira"',
-    '',
-    'jira:',
-    '  skill: "jira-integration"',
-    '  url: "https://example.atlassian.net"',
-    '  project: "PROJ"',
-    '  email: "me@example.com"',
-    '  token: "${JIRA_API_TOKEN}"',
-    '  done_transition_id: "41"',
-    '  transitions:',
-    '    done: "41"',
-    '',
-  ].join('\n');
-  fs.writeFileSync(path.join(novaspec, 'config.yml'), configText);
+  const cfgIn = normalizeConfig({
+    branch: { base: 'develop' },
+    forge: { type: 'github' },
+    ticket_system: 'jira',
+    agents: { 'nova-jira': { site: 'example.atlassian.net', project: 'PROJ' } },
+  });
+  fs.writeFileSync(path.join(novaspec, 'config.yml'), renderConfig(cfgIn));
 
   const cwd = process.cwd();
   process.chdir(dir);
   try {
     const { loadConfig, readForgeConfig } = require('../lib/cli.js');
     const cfg = loadConfig();
-    assert.strictEqual(cfg.jira.url, 'https://example.atlassian.net', 'last block (jira) must parse');
-    assert.strictEqual(cfg.jira.email, 'me@example.com', 'email must not be confused with next line');
-    assert.strictEqual(cfg.jira.transitions.done, '41', 'nested transitions.done must parse');
-    assert.strictEqual(cfg.forge.type, 'github', 'forge.type must parse');
-
-    const forge = readForgeConfig();
-    assert.strictEqual(forge.type, 'github', 'readForgeConfig: explicit forge.type respected');
+    assert.deepStrictEqual(normalizeConfig(cfg), cfgIn, 'render → parse → normalize is stable');
+    assert.strictEqual(cfg.agents['nova-jira'].transitions.on_pr, 'Code Review');
+    assert.strictEqual(readForgeConfig().type, 'github', 'readForgeConfig: explicit forge.type respected');
   } finally {
     process.chdir(cwd);
   }
@@ -313,44 +323,67 @@ test('all novaspec/guardrails/*.sh files are executable', () => {
   }
 });
 
-// 14. REGRESSION: migrateConfig handles inline YAML comments without corrupting value
-test('migrateConfig strips inline comments from done_transition_id', () => {
+// 14. Legacy REST/CLI config migrates to MCP agents: secrets dropped, values kept
+test('migrateConfig converts legacy jira/forge/gitlab blocks and drops tokens', () => {
   const dir = tmpDir();
   const cfg = path.join(dir, 'config.yml');
   fs.writeFileSync(
     cfg,
-    'jira:\n  done_transition_id: 41   # was 31 before workflow rework\n',
+    [
+      'branch:',
+      '  base: "develop"',
+      '  types:',
+      '    feature: feat',
+      'forge:',
+      '  type: gitlab',
+      '  cli: glab',
+      'gitlab:',
+      '  host: https://repo.example.com',
+      '  token: ${GITLAB_TOKEN}',
+      'ticket_system: jira',
+      'jira:',
+      '  skill: "jira-integration"',
+      '  url: "https://example.atlassian.net"',
+      '  project: "OA"',
+      '  email: "me@example.com"',
+      '  token: "${JIRA_API_TOKEN}"',
+      '  done_transition_id: 41   # was 31 before workflow rework',
+      '  transitions:',
+      '    in_progress: "31"',
+      '    done: "41"',
+      '',
+    ].join('\n'),
   );
+
   migrateConfig(cfg);
   const out = fs.readFileSync(cfg, 'utf8');
-  // Both the legacy key and the new transitions.done must equal "41" — not "41   # was 31..."
-  assert.ok(/done_transition_id: "41"/.test(out), `expected clean done_transition_id, got:\n${out}`);
-  // After the second migration (rename done → on_pr) runs, both keys exist
-  // with the same value. The comment from the original input must NOT leak
-  // into either captured value.
-  assert.ok(/on_pr: "41"/.test(out), `expected on_pr: "41" (clean value), got:\n${out}`);
-  assert.ok(/\bdone: "41"/.test(out), `expected done: "41" (clean value), got:\n${out}`);
-  assert.ok(!/was 31/.test(out.match(/on_pr: "[^"]*"/)?.[0] || ''), 'comment must not leak into on_pr value');
-  assert.ok(!/was 31/.test(out.match(/\bdone: "[^"]*"/)?.[0] || ''), 'comment must not leak into done value');
+  const parsed = yaml.load(out);
+  const jira = parsed.agents['nova-jira'];
+
+  assert.ok(!/token|email|JIRA_API_TOKEN|GITLAB_TOKEN|cli:/i.test(out.replace(/^#.*$/gm, '')), `secrets/cli must be gone:\n${out}`);
+  assert.ok(!('jira' in parsed) && !('gitlab' in parsed), 'legacy blocks removed');
+  assert.strictEqual(jira.site, 'example.atlassian.net', 'url → site without scheme');
+  assert.strictEqual(jira.project, 'OA');
+  assert.strictEqual(jira.transitions.in_progress, '31');
+  assert.strictEqual(jira.transitions.on_pr, '41', 'legacy done → on_pr (comment stripped)');
+  assert.strictEqual(parsed.agents['nova-gitlab'].host, 'https://repo.example.com');
+  assert.strictEqual(parsed.branch.base, 'develop');
+  assert.strictEqual(parsed.branch.types.feature, 'feat', 'custom branch types kept');
+  assert.strictEqual(parsed.forge.type, 'gitlab');
+
+  migrateConfig(cfg);
+  assert.strictEqual(fs.readFileSync(cfg, 'utf8'), out, 'second run must be a no-op');
 });
 
-// 14b. REGRESSION: migrateConfig adds transitions.on_pr when only transitions.done exists
-test('migrateConfig adds transitions.on_pr mirroring transitions.done', () => {
+// 14b. migrateConfig never rewrites a config it can't parse
+test('migrateConfig leaves malformed YAML untouched', () => {
   const dir = tmpDir();
   const cfg = path.join(dir, 'config.yml');
-  fs.writeFileSync(
-    cfg,
-    'jira:\n  transitions:\n    done: "31"\n',
-  );
-  migrateConfig(cfg);
-  const out = fs.readFileSync(cfg, 'utf8');
-  assert.ok(/on_pr: "31"/.test(out), `expected on_pr mirroring done, got:\n${out}`);
-  assert.ok(/\bdone: "31"/.test(out), 'legacy done must remain');
-
-  // Idempotence: running again is a no-op
-  migrateConfig(cfg);
-  const out2 = fs.readFileSync(cfg, 'utf8');
-  assert.strictEqual(out, out2, 'second run must be a no-op');
+  const bad = 'jira:\n  url: [unclosed\n';
+  fs.writeFileSync(cfg, bad);
+  const res = migrateConfig(cfg);
+  assert.deepStrictEqual(res.applied, []);
+  assert.strictEqual(fs.readFileSync(cfg, 'utf8'), bad);
 });
 
 // 15. REGRESSION: hashFile on a symlink hashes the link target string, not the resolved file
