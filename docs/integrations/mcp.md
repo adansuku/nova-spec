@@ -94,6 +94,6 @@ The server isn't in `.mcp.json`, isn't authenticated, or `agents.<name>.mcp_serv
 
 * `novaspec/skills/nova-jira/`, `nova-github/`, `nova-gitlab/` — the agents
 * `.mcp.json` — MCP server declarations (committed, no secrets)
-* `novaspec/config.yml` → `agents:` — per-agent settings (gitignored)
+* `novaspec/config.yml` → `agents:` — per-agent settings (committed, no secrets)
 * `lib/mcp.js` — server definitions and the `.mcp.json` merge
 * `lib/cli.js` → `runMcp` — `npx nova-spec mcp`

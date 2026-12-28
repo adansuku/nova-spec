@@ -160,7 +160,7 @@ Older versions used a Node REST client with `JIRA_API_TOKEN`, a `jira:` block (`
 
 * `novaspec/skills/nova-jira/SKILL.md` — the agent's instructions (operations, hard rules)
 * `.mcp.json` → `mcpServers.atlassian` — the MCP server declaration (committed)
-* `novaspec/config.yml` → `agents.nova-jira` — your config (gitignored)
+* `novaspec/config.yml` → `agents.nova-jira` — the team's config (committed)
 * `lib/mcp.js` — server definitions used by `init` / `mcp` / `sync`
 
 You can override the skill; sync preserves your edits.

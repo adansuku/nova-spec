@@ -637,6 +637,33 @@ test('migrateConfig keeps factory and models through the agents-via-mcp rewrite'
   assert.deepStrictEqual(migrateConfig(cfg).applied, [], 'idempotent');
 });
 
+// config.yml is team-shared: the installer must not gitignore it, and a clone
+// that already has it must reuse it instead of asking again
+test('installer keeps config.yml out of .gitignore and reuses a committed one', () => {
+  const { ensureGitignore, loadTeamConfig } = require('../lib/installer.js');
+  const dir = tmpDir();
+
+  ensureGitignore(dir);
+  const ignored = fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').split('\n');
+  assert.ok(!ignored.includes('novaspec/config.yml'), 'config.yml is committed');
+  assert.ok(ignored.includes('novaspec/.nova-manifest.json'), 'manifest stays local');
+  assert.ok(ignored.includes('.claude/settings.local.json'), 'personal settings stay local');
+
+  assert.strictEqual(loadTeamConfig(dir), null, 'no config.yml → the wizard asks');
+  fs.mkdirSync(path.join(dir, 'novaspec'));
+  fs.writeFileSync(
+    path.join(dir, 'novaspec', 'config.yml'),
+    'branch:\n  base: develop\nticket_system: jira\nagents:\n  nova-jira:\n    site: "example.atlassian.net"\n    project: "PROJ"\n',
+  );
+  const team = loadTeamConfig(dir);
+  assert.strictEqual(team.branch.base, 'develop');
+  assert.strictEqual(team.agents['nova-jira'].project, 'PROJ');
+  assert.strictEqual(team.forge.type, 'auto', 'missing keys get their defaults');
+
+  const { renderConfig } = require('../lib/config.js');
+  assert.ok(!/gitignored/i.test(renderConfig(team)), 'rendered header no longer says gitignored');
+});
+
 // REGRESSION: syncing the source repo onto itself recorded the working tree as
 // "shipped" and let the published package overwrite uncommitted work.
 test('isSameDir recognises the same directory under different spellings', () => {

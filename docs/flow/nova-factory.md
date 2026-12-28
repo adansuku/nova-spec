@@ -102,7 +102,7 @@ models:                # model per step — "" = the session's model
 
 `factory.setup` matters when the project needs installed dependencies to run its tests:
 a fresh worktree has none (`node_modules/` and other gitignored files don't come along).
-`novaspec/config.yml` is copied into each worktree automatically.
+If your repo doesn't commit `novaspec/config.yml` yet, the factory copies it into each worktree.
 
 ## Which tickets to send
 

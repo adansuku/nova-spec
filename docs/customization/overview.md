@@ -59,10 +59,9 @@ Anything inside `novaspec/` — and `AGENTS.md` and `CLAUDE.md` at the top level
 
 ## Commit your customizations
 
-In a project install, the `.gitignore` block nova-spec adds covers only the personal/secret bits:
+In a project install, the `.gitignore` block nova-spec adds covers only the personal bits:
 
 ```text
-novaspec/config.yml
 novaspec/.nova-manifest.json
 .env
 notes.md
@@ -70,7 +69,7 @@ notes.md
 .opencode/settings.local.json
 ```
 
-**Templates, commands, skills, agents and guardrails are NOT gitignored.** Your edits become part of the repo. When a teammate clones, they get your customized flow.
+**Templates, commands, skills, agents, guardrails and `novaspec/config.yml` are NOT gitignored.** Your edits become part of the repo. When a teammate clones, they get your customized flow.
 
 ## What sync does with your edits
 

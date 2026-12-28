@@ -22,7 +22,7 @@ That leaves the repo usable without manual steps:
 - `novaspec/` framework files
 - `.claude/` symlinks (and optionally `.opencode/`)
 - `context/` memory structure
-- `novaspec/config.yml` is **gitignored** (local per-repo configuration)
+- `novaspec/config.yml` is **committed** — team-wide configuration, no secrets (integrations authenticate through MCP)
 
 ## Key commands
 
