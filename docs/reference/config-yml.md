@@ -41,6 +41,16 @@ agents:
     mcp_server: "gitlab"
     host: "https://gitlab.com"
 
+# Optional — only read by /nova-factory. Works without it.
+factory:
+  max_parallel: 3
+  setup: ""
+models:
+  default: ""
+  nova-plan: ""
+  nova-build: ""
+  nova-review: ""
+  nova-wrap: ""
 ```
 
 The canonical template ships as `novaspec/config.example.yml`.
@@ -119,6 +129,29 @@ See [Integrations → GitHub](../integrations/github.md).
 | `host` | `https://gitlab.com` | GitLab base URL (no trailing slash). The MCP server is `<host>/api/v4/mcp`. |
 
 See [Integrations → GitLab](../integrations/gitlab.md).
+
+## `factory:` {#factory}
+
+Optional. Only [`/nova-factory`](../flow/nova-factory.md) reads it; the interactive flow ignores it. The installer writes it as a commented block — uncomment it to change a default.
+
+| Key | Default | Effect |
+|---|---|---|
+| `factory.max_parallel` | `3` | Tickets in flight at once. Anything that isn't an integer ≥ 1 falls back to the default. |
+| `factory.setup` | `""` | Command run once inside each new worktree, before the first agent (e.g. `npm ci`). A fresh worktree has no gitignored files, so no installed dependencies. If it fails, the thread is parked. |
+
+## `models:` {#models}
+
+Optional. The model each `/nova-factory` step runs on. `""` means the model of the session that launched the factory.
+
+| Key | Step | Agent |
+|---|---|---|
+| `models.default` | any step without its own value | — |
+| `models.nova-plan` | plan | `nova-factory-planner` |
+| `models.nova-build` | code | `nova-factory-coder` |
+| `models.nova-review` | review | `nova-review-agent` |
+| `models.nova-wrap` | merge request | `nova-factory-merger` |
+
+Values: `opus`, `sonnet`, `haiku` (Claude Code subagent models). The keys are named after the interactive command each step stands in for. Today only the factory reads this section: `/nova-plan`, `/nova-build` and the rest run on the session's model. Other keys you add are kept as written.
 
 ## How keys are read
 

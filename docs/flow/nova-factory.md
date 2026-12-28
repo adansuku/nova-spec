@@ -1,0 +1,121 @@
+---
+description: Run several tickets at once — one worktree per ticket, four agents per thread, a person at the end. Optional.
+---
+
+# /nova-factory
+
+The interactive flow takes one ticket at a time, with you at every step.
+`/nova-factory` takes several and runs them in parallel: each ticket gets its own
+worktree and four agents — one plans, one codes, one reviews, one opens the PR / MR.
+
+```text
+/nova-factory PROJ-41 PROJ-42 PROJ-43
+```
+
+::: tip It's optional
+Nothing else in nova-spec depends on the factory. If you'd rather drive each ticket
+yourself, start with [`/nova-start`](nova-start.md) exactly as before — no setup, no
+config, nothing to switch off. Both ways can live in the same repo, and a ticket the
+factory couldn't finish continues with the normal commands.
+:::
+
+## What a thread is
+
+```text
+ticket ──► plan ──► code ──► review ──► merge request ──► a person reviews and merges
+            │        │         │              │
+            └────────┴─────────┴──────────────┴──► in doubt? the thread stops and waits for a person
+```
+
+| Step | Agent | Same job as | Leaves on disk |
+|---|---|---|---|
+| plan | `nova-factory-planner` | `/nova-spec` + `/nova-plan` | `proposal.md`, `tasks.md` |
+| code | `nova-factory-coder` | `/nova-build` | the change, staged |
+| review | `nova-review-agent` | `/nova-review` (it is the same agent) | `review.md` |
+| merge request | `nova-factory-merger` | `/nova-wrap`, minus memory | commit, pushed branch, PR / MR |
+
+Every agent starts with a clean context and only knows what the previous one wrote.
+The artifacts are the ones the interactive flow uses, in the same place
+(`context/changes/active/<ticket>/`), so [`/nova-status`](nova-status.md) works on a
+factory ticket too.
+
+Each thread lives in its own git worktree, `.nova-factory/<TICKET>/`, on its own branch
+cut from `branch.base`. Your main checkout is never switched or modified: keep working
+there while the factory runs.
+
+## The two rules
+
+**Doubt stops the thread.** An agent that isn't sure doesn't guess — it returns
+`needs-human` and the thread is parked. That happens when the ticket leaves a decision
+open, contradicts a live decision, needs an architectural one, turns out bigger than
+planned, a test can't be fixed, or the review still finds blockers after one fix round.
+`architecture` tickets never enter the factory. The other threads carry on.
+
+**The factory ends at the PR / MR.** No agent merges, deploys, releases or pushes to the
+base branch. A person reads every PR / MR and merges it.
+
+## When a thread is parked
+
+Nothing is cleaned up: the worktree, the branch and the artifacts stay as they are, and
+`.nova-factory/<TICKET>.parked.md` says where it stopped and why (the planner's open
+questions, the failing task, the review blockers).
+
+Two ways to continue:
+
+- answer the doubt where it belongs (usually the ticket) and run `/nova-factory <TICKET>`
+  again — it resumes from the step it stopped at;
+- or open a session in `.nova-factory/<TICKET>/` and finish by hand with `/nova-status`,
+  `/nova-build`, `/nova-review`, `/nova-wrap`.
+
+## What it doesn't do
+
+- **No memory writes.** `context/decisions/`, `context/services/` and `context/gotchas/`
+  stay untouched. The merge-request agent lists what looks worth recording in the PR / MR
+  body ("Memory to consider"); a person decides and writes it.
+- **No merge, no deploy.** See above.
+- **No Jira beyond the flow.** It assigns the ticket and moves it to `in_progress` and
+  then to `on_pr`, like `/nova-start` and `/nova-wrap`. No comments, no edits.
+
+## What launching it authorises
+
+Running `/nova-factory` is your approval, for the listed tickets only, to create the
+worktree and branch, commit, push the branch, open the PR / MR, and make those Jira
+changes. That's why the agents don't ask for confirmation at each write.
+
+## Configuration
+
+None required. To change the defaults, add this to `novaspec/config.yml`
+([reference](../reference/config-yml.md#factory)):
+
+```yaml
+factory:
+  max_parallel: 3      # tickets in flight at once
+  setup: "npm ci"      # run once in each new worktree
+
+models:                # model per step — "" = the session's model
+  default: ""
+  nova-plan: opus      # planner
+  nova-build: sonnet   # coder
+  nova-review: opus    # reviewer
+  nova-wrap: haiku     # merge request
+```
+
+`factory.setup` matters when the project needs installed dependencies to run its tests:
+a fresh worktree has none (`node_modules/` and other gitignored files don't come along).
+`novaspec/config.yml` is copied into each worktree automatically.
+
+## Which tickets to send
+
+Good factory tickets are small and closed: the description says what to build, the
+acceptance criteria say when it's done. A vague ticket isn't a problem — it just gets
+parked at the plan step with the questions a person has to answer.
+[`/nova-jira improve <TICKET>`](../integrations/jira.md) closes those gaps beforehand.
+
+## Limits
+
+- Per-step models and parallel agents rely on Claude Code subagents. On OpenCode leave
+  `models:` empty.
+- Parallel threads cut from the same base can conflict with each other when they merge.
+  That's resolved in the PR / MR, by a person.
+- The factory is as good as the tests the project has: the review runs lint and tests
+  when they exist, and can't run what isn't there.
