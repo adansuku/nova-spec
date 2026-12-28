@@ -534,5 +534,18 @@ test('scaffoldContextReadmes creates READMEs and is idempotent', () => {
   );
 });
 
+// REGRESSION: syncing the source repo onto itself recorded the working tree as
+// "shipped" and let the published package overwrite uncommitted work.
+test('isSameDir recognises the same directory under different spellings', () => {
+  const dir = tmpDir();
+  const other = tmpDir();
+  const link = path.join(other, 'link');
+  fs.symlinkSync(dir, link);
+  assert.strictEqual(sync.isSameDir(dir, path.join(dir, '.')), true);
+  assert.strictEqual(sync.isSameDir(dir, link), true, 'symlink to the same directory');
+  assert.strictEqual(sync.isSameDir(dir, other), false);
+  assert.strictEqual(sync.isSameDir(dir, path.join(dir, 'missing')), false, 'missing path is never "same"');
+});
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail > 0 ? 1 : 0);
