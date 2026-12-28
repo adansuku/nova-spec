@@ -40,7 +40,7 @@ to authenticate each one (OAuth in the browser for Atlassian and GitLab; GitHub 
 │   ├── agents/            # context-loader, nova-review-agent
 │   ├── templates/         # pr-body.md, commit.md, proposal.md, ...
 │   ├── guardrails/        # checklist.md + .sh scripts
-│   ├── config.yml         # your project config (gitignored)
+│   ├── config.yml         # your project config (committed, no secrets)
 │   └── .nova-manifest.json # tracks last-shipped hashes (gitignored)
 │
 ├── context/               # architectural memory (project install only)

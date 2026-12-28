@@ -95,8 +95,9 @@ git worktree add .nova-factory/<TICKET> -b <branch> origin/<base>
 
 - `<branch>` follows `branch.pattern` with the type from the classification.
 - With no remote, cut from the local `<base>` instead of `origin/<base>`.
-- `novaspec/config.yml` is gitignored, so the worktree doesn't have it: copy it there if
-  it's missing (`cp novaspec/config.yml .nova-factory/<TICKET>/novaspec/config.yml`).
+- If the repo doesn't commit `novaspec/config.yml` (older installs gitignore it), the
+  worktree doesn't have it: copy it there when it's missing
+  (`cp novaspec/config.yml .nova-factory/<TICKET>/novaspec/config.yml`).
 - If `factory.setup` is set, run it inside the worktree. If it fails, park the thread.
 - `ticket_system: jira` → `nova-jira` → **assign `<TICKET>` me** and
   **transition `<TICKET>` in_progress**.

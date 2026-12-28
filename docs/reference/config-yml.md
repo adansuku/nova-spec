@@ -4,7 +4,7 @@ description: Every key in novaspec/config.yml with its default and effect.
 
 # config.yml reference
 
-`novaspec/config.yml` is your project config. The installer generates it; everything else respects it. **It is gitignored** — each developer's instance gets their own (though you can choose to commit it if your team shares it). It contains **no API tokens**: every integration runs through an MCP server declared in `.mcp.json` (see [MCP agents](../integrations/mcp.md)).
+`novaspec/config.yml` is your project config. The installer generates it; everything else respects it. **Commit it**: it is the team's configuration, the same for everyone. It contains **no API tokens** — every integration runs through an MCP server declared in `.mcp.json` (see [MCP agents](../integrations/mcp.md)) and each developer authenticates there with their own account.
 
 ## Full example
 
@@ -180,14 +180,24 @@ Because the file is re-rendered, **comments in the old file are lost**. Right af
 
 The migration is idempotent: its output never matches the detection again. You don't have to do anything — it runs automatically. See [Architecture → Sync internals](../architecture/sync-internals.md).
 
+## Sharing an existing config {#sharing-an-existing-config}
+
+Installs made before integrations moved to MCP kept `config.yml` out of git, because it could hold tokens. To share it now:
+
+1. Run `npx nova-spec sync` once so the file is migrated, and check that no `token:` or `email:` line is left in it.
+2. Remove the `novaspec/config.yml` line from the `# nova-spec (local)` block of your `.gitignore`.
+3. Commit `.gitignore`, `novaspec/config.yml` and `.mcp.json`.
+
+Teammates pull and are done — their own untracked `config.yml` has to be moved away first if git complains that it would be overwritten. nova-spec never edits your `.gitignore` after the install, so this step is yours.
+
 ## What NOT to put in this file
 
 * **Secrets**. Nothing in nova-spec needs a token in config. Authentication belongs to the MCP servers (OAuth via `/mcp`, or `GITHUB_PERSONAL_ACCESS_TOKEN` in your env for GitHub).
-* **Per-developer overrides if you commit the file**. If you commit `config.yml`, treat it as team-shared.
+* **Per-developer overrides**. The file is shared: what you write here applies to the whole team.
 
 ## Where it lives
 
 * Path: `novaspec/config.yml`
-* Gitignored: yes (by default — change in `.gitignore` if your team shares one config)
+* Committed: yes. [Installs from before 1.1 gitignore it](#sharing-an-existing-config)
 * Created by: `npx nova-spec init`
 * Read by: every command + agent that needs project settings + the CLI subcommands `mcp`, `forge` and `sync`

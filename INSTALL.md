@@ -31,7 +31,7 @@ Then open Claude Code and run `/mcp` to authenticate each server (OAuth for Atla
 ├── notes.md                     Scratch pad
 │
 ├── novaspec/                    Framework content (edit any file directly)
-│   ├── config.yml               Your project config (gitignored)
+│   ├── config.yml               Your project config (committed, no secrets)
 │   ├── commands/                /nova-* slash commands
 │   ├── skills/                  Agents (nova-jira, nova-github, nova-gitlab) + auxiliary skills
 │   ├── agents/                  Subagents (context-loader, review)

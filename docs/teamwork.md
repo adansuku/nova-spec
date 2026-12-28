@@ -10,14 +10,15 @@ nova-spec is designed to be **the same flow for everyone on the team**, with as 
 
 | Shared (committed) | Personal (gitignored) |
 |---|---|
-| `novaspec/commands/*.md` | `novaspec/config.yml` |
-| `novaspec/skills/*` | `novaspec/.nova-manifest.json` |
-| `novaspec/agents/*` | `.claude/settings.local.json` |
-| `novaspec/templates/*` | `.opencode/settings.local.json` |
-| `novaspec/guardrails/*` | `.env` |
-| `AGENTS.md`, `CLAUDE.md` | `notes.md` |
-| `.mcp.json` (MCP servers — no secrets) | MCP auth (OAuth via `/mcp`, `GITHUB_PERSONAL_ACCESS_TOKEN`) |
-| `context/stack.md`, `context/conventions.md` | `~/.nova-spec.log` |
+| `novaspec/commands/*.md` | `novaspec/.nova-manifest.json` |
+| `novaspec/skills/*` | `.claude/settings.local.json` |
+| `novaspec/agents/*` | `.opencode/settings.local.json` |
+| `novaspec/templates/*` | `.env` |
+| `novaspec/guardrails/*` | `notes.md` |
+| `AGENTS.md`, `CLAUDE.md` | MCP auth (OAuth via `/mcp`, `GITHUB_PERSONAL_ACCESS_TOKEN`) |
+| `novaspec/config.yml` (team config — no secrets) | `~/.nova-spec.log` |
+| `.mcp.json` (MCP servers — no secrets) | |
+| `context/stack.md`, `context/conventions.md` | |
 | `context/decisions/`, `context/gotchas/`, `context/services/` | |
 | `context/changes/active/` and `context/changes/archive/` | |
 
@@ -28,16 +29,17 @@ The **framework files are part of your repo**. When a teammate clones, they get 
 ```bash
 git clone <your-repo>
 cd <your-repo>
-npx nova-spec init    # detects the existing install, runs `update` mode
+npx nova-spec init    # finds the team's config.yml: no config questions
 ```
 
 The installer:
 
-1. Detects that `novaspec/` already exists
-2. Asks for config (runtime, Jira site + project, forge)
-3. Generates a fresh `config.yml` (the team-wide bits) and `.claude/settings.local.json`
-4. **Does not** touch any of the shared framework files — those are already in the repo
-5. Merges MCP servers into `.mcp.json` — the committed ones are kept as they are
+1. Finds `novaspec/config.yml` in the repo and uses it as is — no questions about Jira, forge or branches
+2. Asks only where to install and which runtime you use (Claude Code, OpenCode or both)
+3. Writes your personal `.claude/settings.local.json`
+4. Merges MCP servers into `.mcp.json` — the committed ones are kept as they are
+
+`config.yml` is shared because it has nothing personal in it: no tokens, no emails. If your repo was set up before that was true, see [Sharing an existing config](reference/config-yml.md#sharing-an-existing-config).
 
 There are no API tokens to hand out. Each developer opens Claude Code and runs `/mcp` once to authenticate the MCP servers with their own account (Atlassian / GitLab via OAuth). On GitHub, they also export their own `GITHUB_PERSONAL_ACCESS_TOKEN`. Then they're ready. First ticket:
 
