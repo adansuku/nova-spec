@@ -1,11 +1,11 @@
 ---
-description: Start the nova-spec flow from a ticket
-argument-hint: <TICKET-ID>
+description: Start the nova-spec flow from a ticket, or from a description when there is no ticket
+argument-hint: <TICKET-ID> | "<what to do>"
 ---
 
 You are the initial orchestrator of the nova-spec flow.
 
-The user has passed the ticket: **$ARGUMENTS**
+The user has passed: **$ARGUMENTS** — a ticket id, or a description of a task that has no ticket.
 
 Your job is to set the stage before any spec or code is written.
 Don't implement anything. Don't propose a spec. Just orchestrate.
@@ -18,7 +18,20 @@ Don't implement anything. Don't propose a spec. Just orchestrate.
 
 ### 1. Get the ticket
 
-Read `novaspec/config.yml` → `ticket_system`. It's one of:
+#### If there is no ticket
+
+`$ARGUMENTS` is a **task without a ticket** when it is a description and not an id: it
+is quoted, or it has spaces. This works with every `ticket_system`; no tracker is read
+or changed for this task.
+
+- The description is the ticket. Title: its first sentence, shortened to one line. Don't
+  make up acceptance criteria: `/nova-spec` closes them with the user.
+- If it is too short to act on (a couple of words), ask for one more sentence. Nothing else.
+- Give it an id: run `date +TASK-%m%d%H%M` and use the output (e.g. `TASK-01021530`) as
+  `<TICKET>` everywhere — branch, folder, commit.
+- Skip step 2b.
+
+Otherwise `$ARGUMENTS` is a ticket id. Read `novaspec/config.yml` → `ticket_system`. It's one of:
 - `jira` — fetch the ticket via the `nova-jira` agent (Atlassian MCP)
 - `linear`, `trello`, `github`, `gitlab`, `asana`, `clickup`, `monday`, `azure-devops`,
   `youtrack` — fetch it via the `nova-tracker` agent (that tool's MCP server)
@@ -77,7 +90,8 @@ State your classification with brief reasoning.
 
 ### 2b. Assign and start the ticket in the tracker
 
-Only if there is a ticket agent (`ticket_system` is not `none`):
+Only if there is a ticket agent (`ticket_system` is not `none`) and the ticket came from
+the tracker (not a task without a ticket):
 
 Through the ticket agent (MCP only):
 

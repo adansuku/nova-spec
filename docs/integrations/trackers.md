@@ -26,7 +26,7 @@ npx nova-spec mcp list
 | `monday` | monday.com | `nova-tracker` | `https://mcp.monday.com/mcp` |
 | `azure-devops` | Azure DevOps Boards | `nova-tracker` | `https://mcp.dev.azure.com/<organization>` |
 | `youtrack` | YouTrack | `nova-tracker` | `<your YouTrack site>/mcp` |
-| `none` | no tracker | — | paste the ticket by hand |
+| `none` | no tracker | — | paste the ticket, or [describe the task](../flow/nova-start.md#without-a-ticket) |
 
 Jira has its own agent because it knows transitions and JQL. Every other tracker shares
 one, **`nova-tracker`** (`novaspec/skills/nova-tracker/SKILL.md`), which finds the right
