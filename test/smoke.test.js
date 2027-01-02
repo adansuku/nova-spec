@@ -322,6 +322,10 @@ test('buildHookCommand uses literal $HOME, not installer homedir', () => {
   const cmd = sync.buildHookCommand();
   assert.ok(cmd.includes('"$HOME/.nova-spec.log"'), 'log path must be a quoted $HOME expansion');
   assert.ok(!cmd.includes(require('os').homedir()), 'must NOT contain the installer\'s resolved home');
+  // The hook form: report to the log, stdout free for the notice Claude Code reads
+  assert.ok(/\bnpx\s+nova-spec(@\S+)?\s+sync\b/.test(cmd), 'still recognised as the nova-spec hook');
+  assert.ok(cmd.includes('sync --hook') && cmd.includes('|| true'), 'hook mode, never blocks the session');
+  assert.ok(!/sync[^|]*>>?\s*"\$HOME[^"]*"\s*2>&1/.test(cmd), 'stdout is not redirected to the log');
 });
 
 // 13. REGRESSION: every shipped .sh guardrail has the executable bit
@@ -658,6 +662,108 @@ test('factory/models config is optional, validated and survives render', () => {
   assert.strictEqual(usedParsed.models['nova-build'], 'sonnet');
   assert.strictEqual(usedParsed.models['nova-spec'], 'opus', 'keys the factory does not read are kept');
   assert.deepStrictEqual(normalizeConfig(usedParsed), used, 'round-trip with the sections');
+});
+
+// A config with typos still "works" on defaults: the check says so
+test('checkConfig finds what normalizeConfig silently forgives', () => {
+  const { checkConfig, hookOutput } = require('../lib/check-config.js');
+  const { normalizeConfig, renderConfig } = require('../lib/config.js');
+  const project = (configText, { claude = false, mcp } = {}) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-check-'));
+    fs.mkdirSync(path.join(dir, 'novaspec'));
+    if (configText !== null) fs.writeFileSync(path.join(dir, 'novaspec', 'config.yml'), configText);
+    if (claude) fs.mkdirSync(path.join(dir, '.claude'));
+    if (mcp) fs.writeFileSync(path.join(dir, '.mcp.json'), JSON.stringify({ mcpServers: mcp }));
+    return dir;
+  };
+  const messages = (dir) => checkConfig(dir).problems.map((p) => `${p.level}: ${p.message}`);
+  const good = (extra = {}) => renderConfig(normalizeConfig({ ticket_system: 'none', ...extra }));
+
+  // Fine configs say nothing — including every tracker in the catalog and the shipped example
+  assert.deepStrictEqual(messages(project(good())), []);
+  assert.deepStrictEqual(messages(project(good({ ticket_system: 'linear', factory: { auto_merge: false }, models: { 'nova-plan': 'opus' } }))), []);
+  assert.deepStrictEqual(
+    messages(project(good({ ticket_system: 'jira', agents: { 'nova-jira': { site: 'acme.atlassian.net', project: 'ACME' } } }))), []);
+  assert.strictEqual(checkConfig(fs.mkdtempSync(path.join(os.tmpdir(), 'nova-none-'))).installed, false);
+
+  // Missing or unreadable file
+  assert.ok(messages(project(null))[0].startsWith('error: novaspec/config.yml is missing'));
+  const broken = checkConfig(project('branch:\n  base: [oops\n')).problems;
+  assert.strictEqual(broken.length, 1);
+  assert.ok(broken[0].level === 'error' && broken[0].message.includes('not valid YAML (line'));
+
+  // Typos in values and keys, each with a hint
+  const typos = messages(project(good().replace('ticket_system: none', 'ticket_system: lineal') +
+    'factory:\n  max_task: 5\n  max_parallel: many\n  auto_merge: yes\nmodels:\n  nova-plan: 3\n'));
+  assert.ok(typos.some((m) => m.startsWith('error: ticket_system: "lineal"') && m.includes('did you mean "linear"')));
+  assert.ok(typos.some((m) => m.includes('factory.max_task is not a key') && m.includes('did you mean "max_tasks"')));
+  assert.ok(typos.some((m) => m.includes('factory.max_parallel: "many"') && m.includes('default 3')));
+  assert.ok(typos.some((m) => m.includes('factory.auto_merge: "yes"')));
+  assert.ok(typos.some((m) => m.includes('models.nova-plan should be a model name')));
+  assert.ok(!typos.some((m) => m.includes('max_threads')), 'the accepted alias is not reported');
+  assert.deepStrictEqual(messages(project(good() + 'factory:\n  max_threads: 4\n')), []);
+
+  // A tracker without what it needs, an unset Jira, an old file with a token
+  assert.ok(messages(project(good({ ticket_system: 'youtrack' })))[0].startsWith('error: YouTrack is the work tracker but agents.nova-tracker.host is empty'));
+  assert.ok(messages(project(good({ ticket_system: 'jira' })))[0].includes('agents.nova-jira.site and project are not set'));
+  const legacy = messages(project('jira:\n  url: https://acme.atlassian.net\n  token: "ATATT-x"\n  project: ACME\n'));
+  assert.ok(legacy.some((m) => m.includes('format from before the MCP agents')));
+  assert.ok(legacy.some((m) => m.includes('looks like a secret (jira.token)')) && !legacy.join().includes('ATATT'), 'names the key, never the value');
+  assert.ok(messages(project(good().replace('type: auto', 'type: bitbucket'))).some((m) => m.startsWith('error: forge.type: "bitbucket"')));
+
+  // Auto-merge with nothing to merge through; a server missing from .mcp.json
+  assert.ok(messages(project(good({ forge: { type: 'none' }, factory: { auto_merge: true } }))).some((m) => m.includes('auto_merge is on but no forge')));
+  const needsServer = good({ ticket_system: 'linear' });
+  assert.ok(messages(project(needsServer, { claude: true })).some((m) => m.includes('.mcp.json has no "linear" server')));
+  assert.deepStrictEqual(messages(project(needsServer, { claude: true, mcp: { linear: {} } })), []);
+  assert.deepStrictEqual(messages(project(needsServer)), [], 'not checked where Claude Code is not set up');
+
+  // What the hook hands to Claude Code
+  assert.strictEqual(hookOutput([]), null);
+  const out = hookOutput(checkConfig(project(good().replace('ticket_system: none', 'ticket_system: lineal'))).problems);
+  assert.ok(out.systemMessage.startsWith('nova-spec: novaspec/config.yml needs attention'));
+  assert.strictEqual(out.hookSpecificOutput.hookEventName, 'SessionStart');
+  assert.ok(out.hookSpecificOutput.additionalContext.includes('npx nova-spec config'));
+  assert.ok(out.hookSpecificOutput.additionalContext.includes('Do not edit novaspec/config.yml yourself'));
+});
+
+test('sync --hook keeps stdout for Claude Code: JSON when the config is wrong, nothing otherwise', () => {
+  const { execFileSync } = require('child_process');
+  const { normalizeConfig, renderConfig } = require('../lib/config.js');
+  const bin = path.join(__dirname, '..', 'bin', 'nova-spec.js');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-hook-home-'));
+  const run = (dir, ...args) => {
+    try {
+      return { code: 0, out: execFileSync(process.execPath, [bin, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home }, stdio: ['ignore', 'pipe', 'pipe'] }) };
+    } catch (err) {
+      return { code: err.status, out: String(err.stdout) };
+    }
+  };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-hook-'));
+  fs.mkdirSync(path.join(dir, 'novaspec'));
+  const cfg = path.join(dir, 'novaspec', 'config.yml');
+  const good = renderConfig(normalizeConfig({ ticket_system: 'none' }));
+
+  fs.writeFileSync(cfg, good);
+  const quiet = run(dir, 'sync', '--hook');
+  assert.deepStrictEqual(quiet, { code: 0, out: '' }, 'a healthy project prints nothing');
+  const log = fs.readFileSync(path.join(home, '.nova-spec.log'), 'utf8');
+  assert.ok(log.includes('nova-spec'), 'the sync report went to the log');
+  assert.strictEqual(run(dir, 'config', '--check').code, 0);
+
+  fs.writeFileSync(cfg, good.replace('ticket_system: none', 'ticket_system: lineal'));
+  const loud = run(dir, 'sync', '--hook');
+  assert.strictEqual(loud.code, 0, 'never fails the session start');
+  const parsed = JSON.parse(loud.out);
+  assert.ok(parsed.systemMessage.includes('did you mean "linear"'));
+  assert.strictEqual(parsed.hookSpecificOutput.hookEventName, 'SessionStart');
+  assert.ok(fs.readFileSync(cfg, 'utf8').includes('lineal'), 'the hook reports, it does not fix');
+  const check = run(dir, 'config', '--check');
+  assert.strictEqual(check.code, 1);
+  assert.ok(check.out.includes('ticket_system: "lineal"'));
+
+  // Not a nova-spec project: silent and successful
+  assert.deepStrictEqual(run(fs.mkdtempSync(path.join(os.tmpdir(), 'nova-hook-empty-')), 'sync', '--hook'), { code: 0, out: '' });
 });
 
 // `nova-spec config`: change the config without editing YAML

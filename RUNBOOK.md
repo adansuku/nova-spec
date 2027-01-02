@@ -223,7 +223,7 @@ You don't. The `SessionStart` hook does it automatically:
 
 ```bash
 # What runs on every Claude Code / OpenCode session start
-npx nova-spec@latest sync >> "$HOME/.nova-spec.log" 2>&1 || true
+npx nova-spec@latest sync --hook 2>> "$HOME/.nova-spec.log" || true
 ```
 
 When you publish a new nova-spec version to npm, every dev picks it up at their next IDE start. **Their local customizations are preserved** via SHA-256 hash-compare against the manifest.

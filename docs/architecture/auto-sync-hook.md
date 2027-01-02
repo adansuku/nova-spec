@@ -11,14 +11,14 @@ Every developer on the team gets the latest framework version **without thinking
 When Claude Code starts a session, it reads `.claude/settings.local.json`, looks for `hooks.SessionStart`, and runs each command. nova-spec's installer adds one such command:
 
 ```bash
-npx nova-spec@latest sync >> ~/.nova-spec.log 2>&1 || true # nova-spec auto-sync
+npx nova-spec@latest sync --hook 2>> ~/.nova-spec.log || true # nova-spec auto-sync
 ```
 
 Three deliberate parts:
 
 1. **`npx nova-spec@latest`** — `@latest` forces npm to re-check the registry. Without it, `npx` would happily run a cached version forever. Cost: a network call each session start (~1-2 seconds when no update is available).
-2. **`sync`** — the regular sync, with the same hash-compare protection for your edits.
-3. **`>> ~/.nova-spec.log 2>&1 || true`** — append all output (stdout + stderr) to a log, never block session start. Errors don't kill your IDE; you can find them in `~/.nova-spec.log` if anything's wrong.
+2. **`sync --hook`** — the regular sync, with the same hash-compare protection for your edits. `--hook` sends its report to `~/.nova-spec.log` instead of the terminal, and then checks `novaspec/config.yml` (see [below](#config-check)).
+3. **`2>> ~/.nova-spec.log || true`** — append anything `npx` itself complains about to the same log, never block session start. Errors don't kill your IDE; you can find them in `~/.nova-spec.log` if anything's wrong.
 
 The trailing `# nova-spec auto-sync` is a marker so `ensureSessionStartHook` can identify our hook in an array of multiple SessionStart hooks (other tools or your own).
 
@@ -41,7 +41,7 @@ The full structure:
         "hooks": [
           {
             "type": "command",
-            "command": "npx nova-spec@latest sync >> /Users/you/.nova-spec.log 2>&1 || true # nova-spec auto-sync",
+            "command": "npx nova-spec@latest sync --hook 2>> \"$HOME/.nova-spec.log\" || true # nova-spec auto-sync",
             "timeout": 30
           }
         ]
@@ -50,6 +50,29 @@ The full structure:
   }
 }
 ```
+
+## It also checks your configuration {#config-check}
+
+Claude Code reads what a `SessionStart` hook prints. `sync --hook` prints nothing when all
+is well. When `novaspec/config.yml` has a problem — a tracker name that doesn't exist, a
+`factory:` key with a typo, a missing MCP server — it prints one JSON object:
+
+```json
+{
+  "systemMessage": "nova-spec: novaspec/config.yml needs attention — ticket_system: \"lineal\" is not a tracker nova-spec knows (did you mean \"linear\"?). Tickets can't be read. (+1 more) Run: npx nova-spec config --check",
+  "hookSpecificOutput": {
+    "hookEventName": "SessionStart",
+    "additionalContext": "nova-spec checked novaspec/config.yml at session start and found 2 problems: …"
+  }
+}
+```
+
+`systemMessage` is the notice Claude Code shows you. `additionalContext` gives Claude the
+full list, so it tells you what is wrong and recommends the fix — `npx nova-spec config`
+— without you asking. Nothing is changed for you: the hook only reports.
+
+The list of checks is in [Configuration → When the file is wrong](../configuration.md#when-the-file-is-wrong).
+An install from before this existed picks up the new hook command on its next sync.
 
 ## Why `@latest` and not a pinned version
 

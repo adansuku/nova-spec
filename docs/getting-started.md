@@ -16,11 +16,13 @@ The wizard asks a handful of things:
 |---|---|
 | **Scope** | `project` (only this repo) or `global` (all your projects via `~/.claude`). Pick `project` if your team will share customizations. |
 | **Runtime** | Claude Code, OpenCode, or both. The installer creates symlinks into `.claude/` and/or `.opencode/`. |
-| **Ticket system** | `jira` or `none`. Pick `none` if you paste tickets manually — the format check in `/nova-start` becomes free-form. |
+| **Ticket system** | Jira, Linear, Trello, GitHub or GitLab issues, Asana, ClickUp, monday.com, Azure DevOps, YouTrack, or `none`. Pick `none` if you paste tickets manually — the format check in `/nova-start` becomes free-form. |
 | **Jira site + project** | Only if you picked Jira: your site host (`your-workspace.atlassian.net`) and project key. No email, no token. |
 | **Base branch** | The branch new ticket branches are cut from (default: `main`). |
 | **Forge** | `auto`, `github`, `gitlab`, or `none`. Auto-detected from `git remote get-url origin` if you leave it on `auto`. |
 | **GitLab URL** | Only if the forge is GitLab: `https://gitlab.com` or your self-hosted URL. |
+
+Nothing here is final: `npx nova-spec config` changes any of it later, and also sets up the factory and a model per step. See [Configuration](configuration.md).
 
 Integrations run through **MCP servers**, not API tokens. The installer writes the servers you need into the project's `.mcp.json` (Atlassian for Jira, GitHub or GitLab for the forge). After installing, open Claude Code and run:
 

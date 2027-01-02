@@ -100,7 +100,7 @@ not errors.
 ## When to use it manually
 
 * You just published a new version and want to test it without restarting.
-* You want to see the report explicitly (the hook silences it to `~/.nova-spec.log`).
+* You want to see the report explicitly (the hook sends it to `~/.nova-spec.log` and only speaks up when `novaspec/config.yml` has a problem).
 * You suspect the SessionStart hook hasn't run (e.g. air-gapped or
   registry timeout) — run sync manually to confirm.
 
