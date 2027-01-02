@@ -111,6 +111,8 @@ No code yet. The agent classified the work, created the branch, and pulled in on
   <img src="docs/public/diagrams/nova-factory.svg" alt="nova-factory on top of nova-spec in five lanes: your work list, the /nova-factory command, the orchestrator with its thread pool, the nova-spec flow with one agent per step, and the fix rounds. Every thread ends ready, with its PR or MR open, or parked for a person.">
 </p>
 
+To watch it, the **board** extra (`npx nova-spec board`, kept apart from the core in `extras/`) opens a read-only board in your browser: every ticket in its column (queued, coding, review, needs attention, PR / MR open…) and, on click, its trail step by step. `npx nova-spec board --demo` shows a made-up run. [The board](https://adansuku.github.io/nova-spec/extras/board).
+
 ### MCP agents (work tracker, GitHub, GitLab)
 
 All integrations run through MCP servers — no REST clients, no `gh` / `glab`, no API tokens in config. Thin agents call their server's tools, both inside the `/nova-*` flow and on demand. `nova-jira` is shown here; `nova-tracker` does the same for [Linear, Trello and the other trackers](https://adansuku.github.io/nova-spec/integrations/trackers):

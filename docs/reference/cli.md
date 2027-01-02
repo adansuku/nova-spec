@@ -139,6 +139,59 @@ Without a terminal (a pipe, CI) and without `--yes`, it prints the changes and a
 
 The backup is the only copy of the dropped tokens. Once `/mcp` works for every server, delete it.
 
+## `board`
+
+**Extra, optional.** Open the [board](../extras/board.md): a read-only page on `http://127.0.0.1:4177/` with the
+factory's runs and the step-by-step tickets, column by column.
+
+```bash
+npx nova-spec board             # this repo
+npx nova-spec board --demo      # a made-up run, no install needed
+npx nova-spec board --port=5000 # another port (the next free one is used if it is busy)
+```
+
+It listens on this machine only, answers `GET` only, and makes no request of its own.
+
+| Exit | Meaning |
+|---|---|
+| 0 | Stopped with Ctrl+C |
+| 1 | nova-spec isn't installed here (without `--demo`), or the port couldn't be opened |
+| 2 | `--port` isn't a number between 0 and 65535 |
+
+## `trace`
+
+Append one event to the factory's trail, `.nova-factory/trace.jsonl`, which the board
+reads. [`/nova-factory`](../flow/nova-factory.md) calls it at every step; you rarely need it
+by hand.
+
+```bash
+npx nova-spec trace <event> [ticket] [--step s] [--result r] [--note text] [--link url] [--title text]
+```
+
+| Event | When | Needs |
+|---|---|---|
+| `run` | a run starts | the run's items as arguments |
+| `queued` | a thread waits for a slot | ticket, `--title` |
+| `started` | a step starts | ticket, `--step` |
+| `finished` | a step returns | ticket, `--step`, `--result`, `--note` |
+| `parked` | the thread stops for a person | ticket, `--step`, `--note` |
+| `skipped` | a ticket is left out of the run | ticket, `--note` |
+| `pr` | the PR / MR is open | ticket, `--link` |
+| `merged` | the merge gate merged it | ticket, `--link` |
+| `left-open` | the merge gate left it open | ticket, `--note`, `--link` |
+| `done` | the run ends | — |
+
+Steps: `classify`, `setup`, `plan`, `code`, `review`, `fix`, `merge-request`, `merge`.
+Results: `ok`, `needs-human` (planner, coder, merger), `pass`, `fail` (reviewer).
+
+Ticket ids are letters, digits, `.`, `_` and `-` (no `..`); links must be `http(s)`; notes
+are cut at 2000 characters. `.nova-factory/` is added to `.git/info/exclude` the first time.
+
+| Exit | Meaning |
+|---|---|
+| 0 | Event written |
+| 2 | Unknown event, step or result; unsafe ticket id; missing field; bad link |
+
 ## `mcp`
 
 (Re)generate the project's `.mcp.json` from `novaspec/config.yml`.
@@ -228,6 +281,8 @@ exit 1 and `✗ Path escapes the nova-spec package`.
 | `mcp` | `lib/cli.js` → `runMcp` → `lib/mcp.js` |
 | `forge` | `lib/cli.js` → `runForge` → `lib/forge.js` |
 | `source` | `lib/cli.js` → `runSource` |
+| `board` | `extras/board/server.js` (`runBoard`, `createServer`), `state.js`, `demo.js` — an extra, outside the core |
+| `trace` | `lib/cli.js` → `runTrace` → `lib/trace.js` (`appendEvent`) |
 | Config schema | `lib/config.js` (`normalizeConfig`, `renderConfig`) |
 | Migrations | `lib/migrate-config.js` (called from `sync` and `migrate`) |
 
