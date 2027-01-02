@@ -703,6 +703,33 @@ test('sync migrates a token-based config and stops ignoring it', () => {
   assert.ok(!fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').includes('novaspec/config.yml'), 'shared');
 });
 
+// Every integration runs through an MCP server. Nothing nova-spec ships may call
+// a REST API, a forge CLI or read an API token; lines that forbid it are fine.
+test('shipped files reach Jira and the forges only through MCP', () => {
+  const direct = [
+    /\bcurl\s+(-|https?:)/,
+    /\b(gh|glab)\s+(pr|mr|api|issue|auth|repo)\b/,
+    /api\.github\.com|\/rest\/api\/|atlassian\.net\/rest/,
+    /\b(JIRA_API_TOKEN|JIRA_TOKEN|GITLAB_TOKEN)\b/,
+    /require\(['"](node:)?https?['"]\)|\bfetch\(/,
+  ];
+  const PACKAGE_ROOT = path.join(__dirname, '..');
+  const forbids = /\b(no|never|without)\b/i;
+  const offenders = [];
+  for (const rel of Object.keys(sync.collectPackageFiles(PACKAGE_ROOT))) {
+    if (!/\.(md|js|sh|yml)$/.test(rel)) continue;
+    fs.readFileSync(path.join(PACKAGE_ROOT, rel), 'utf8').split('\n').forEach((line, i) => {
+      if (direct.some((re) => re.test(line)) && !forbids.test(line)) offenders.push(`${rel}:${i + 1}: ${line.trim()}`);
+    });
+  }
+  for (const rel of fs.readdirSync(path.join(PACKAGE_ROOT, 'lib')).filter((f) => f.endsWith('.js'))) {
+    fs.readFileSync(path.join(PACKAGE_ROOT, 'lib', rel), 'utf8').split('\n').forEach((line, i) => {
+      if (direct.some((re) => re.test(line)) && !forbids.test(line)) offenders.push(`lib/${rel}:${i + 1}: ${line.trim()}`);
+    });
+  }
+  assert.deepStrictEqual(offenders, [], 'direct calls found');
+});
+
 // config.yml is team-shared: the installer must not gitignore it, and a clone
 // that already has it must reuse it instead of asking again
 test('installer keeps config.yml out of .gitignore and reuses a committed one', () => {
