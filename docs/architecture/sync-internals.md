@@ -132,6 +132,8 @@ When `agents-via-mcp` applies, sync then runs `configureMcpAfterMigration`: it m
 
 Malformed YAML is never rewritten: the migration is skipped (`npx nova-spec mcp` reports the parse error).
 
+A migration that changes the file first copies the old one to `~/.nova-spec-backups/<project>-config-<timestamp>.yml` (mode `0600`, outside the repo; override the folder with `NOVA_SPEC_BACKUP_DIR`) and sync prints that path. If the copy can't be written the config is left untouched and sync warns: the rewrite drops tokens, so it never runs without a backup. `planMigration(configPath)` computes the same result without writing; [`npx nova-spec migrate`](../reference/cli.md#migrate) uses it to show the changes first.
+
 Idempotency is by detection: if the migration's `detect` returns false (already applied), `apply` doesn't run. Running sync 100 times produces the same `config.yml` as running once.
 
 ## SessionStart hook refresh

@@ -178,7 +178,7 @@ The CLI side (`nova-spec mcp`, `nova-spec forge`, `sync`) parses it with a regul
 
 ## Migration from older configs
 
-`lib/migrate-config.js` runs during `sync`. The current migration is structural:
+`lib/migrate-config.js` runs during `sync`, and on demand with [`npx nova-spec migrate`](cli.md#migrate), which shows the changes before applying them (`--dry-run` only shows them). The current migration is structural:
 
 | Migration | Detects | Applies |
 |---|---|---|
@@ -193,9 +193,9 @@ What it does with legacy keys:
 * **Dropped**: `jira.email`, `jira.token`, `jira.skill`, any `gitlab:` / `github:` token, `forge.cli`
 * `branch:` is kept
 
-Because the file is re-rendered, **comments in the old file are lost**. Right after the migration, `sync` configures `.mcp.json` once (or prints `claude mcp add` commands for a global install). Then run `/mcp` in Claude Code to authenticate.
+Because the file is re-rendered, **comments in the old file are lost**. The previous file is saved first to `~/.nova-spec-backups/`, outside the repo and readable only by you; if that copy can't be written, the config is left as it was. Right after the migration, `sync` configures `.mcp.json` once (or prints `claude mcp add` commands for a global install). Then run `/mcp` in Claude Code to authenticate.
 
-The migration is idempotent: its output never matches the detection again. You don't have to do anything — it runs automatically. See [Architecture → Sync internals](../architecture/sync-internals.md).
+The migration is idempotent: its output never matches the detection again. You don't have to do anything — it runs automatically. To read the changes before they happen, run `npx nova-spec migrate --dry-run` before `sync`. See [Architecture → Sync internals](../architecture/sync-internals.md).
 
 ## Sharing an existing config {#sharing-an-existing-config}
 
