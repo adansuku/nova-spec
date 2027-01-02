@@ -8,6 +8,20 @@ nova-spec is twelve slash commands plus a small set of supporting pieces. This p
 
 ## The happy path
 
+<div class="diagram">
+
+![The nova-spec flow in three lanes: a ticket or a task goes through /nova-start, /nova-spec, /nova-plan, /nova-build, /nova-review and /nova-wrap; the wrap opens the PR or MR and updates the memory the next ticket starts from; /nova-rework applies the reviewer's changes.](/diagrams/nova-spec-flow.svg)
+
+</div>
+
+<p class="diagram-note">Scroll sideways on a narrow screen, or <a href="https://adansuku.github.io/nova-spec/diagrams/nova-spec-flow.svg" target="_blank" rel="noreferrer">open the diagram on its own</a>.</p>
+
+Read it left to right along the middle lane. The flow waits for you twice: to approve the
+spec, and to confirm the wrap. The bottom lane is why the order matters: `/nova-wrap` writes
+what was decided into `context/`, and the next `/nova-start` loads it.
+
+The same path with the skills, agents and guardrails each command calls:
+
 ```text
 (optional one-time, after install on an existing codebase)
 /nova-seed
@@ -16,7 +30,7 @@ nova-spec is twelve slash commands plus a small set of supporting pieces. This p
 /nova-start TICKET
        │
        ├─► context-loader (agent)         ── reads stack.md, conventions.md, services, decisions, gotchas
-       └─► nova-jira (agent → MCP)        ── get, assign me, transition in_progress
+       └─► ticket agent (MCP)             ── nova-jira or nova-tracker: get, assign me, transition in_progress
        │
        ▼
 /nova-spec
@@ -44,7 +58,7 @@ nova-spec is twelve slash commands plus a small set of supporting pieces. This p
        ├─► write-decision (skill)         ── if real architectural decision was made
        ├─► update-service-context (skill) ── if a service's public interface changed
        ├─► nova-github | nova-gitlab      ── find-pr/find-mr, create-pr/create-mr (MCP)
-       ├─► nova-jira (agent → MCP)        ── transition on_pr ("Code Review")
+       ├─► ticket agent (MCP)             ── transition on_pr ("Code Review")
        │
        ▼
 PR open
@@ -71,6 +85,10 @@ Reviewer approves + merges PR
 
 `quick-fix` tickets skip `/nova-spec` and `/nova-plan`.
 
+A task with no ticket takes the same path: `/nova-start "what to do"` gives it an id and skips the tracker. See [/nova-start → Without a ticket](nova-start.md#without-a-ticket).
+
+To run this path on several tickets at once, with one agent per step, see [`/nova-factory`](nova-factory.md).
+
 ## The other commands
 
 | Command | Type | When |
@@ -82,9 +100,9 @@ Reviewer approves + merges PR
 | [`/nova-factory <TICKET> ...`](nova-factory.md) | optional, parallel | Several tickets at once: one worktree and four agents (plan, code, review, merge request) per ticket. Stops at the PR / MR; anything doubtful waits for a person |
 | [`/nova-seed`](nova-seed.md) | bootstrap | One-time, on adopting nova-spec on an existing codebase — populates `context/` |
 
-## MCP agents (`/nova-jira`, `/nova-github`, `/nova-gitlab`)
+## MCP agents (`/nova-jira`, `/nova-tracker`, `/nova-github`, `/nova-gitlab`)
 
-Three thin agents cover everything around the formal `/nova-*` flow. Each one only calls the tools of its MCP server — see [MCP agents](../integrations/mcp.md):
+Four thin agents cover everything around the formal `/nova-*` flow. Each one only calls the tools of its MCP server — see [MCP agents](../integrations/mcp.md):
 
 | Command | Agent | What it does |
 |---|---|---|
@@ -103,13 +121,15 @@ Three thin agents cover everything around the formal `/nova-*` flow. Each one on
 | [`/nova-gitlab approve <IID>` / `merge <IID>`](../integrations/gitlab.md) | `nova-gitlab` | Approve or merge an MR |
 | [`/nova-gitlab branch <TICKET>`](../integrations/gitlab.md) | `nova-gitlab` | Create branch from a Jira ticket (alternative to `/nova-start`) |
 
-The same agents are also used **automatically**: `nova-jira` by `/nova-start` (fetch, assign, move to "In Progress") and `/nova-wrap` (move to "Code Review"); `nova-github` / `nova-gitlab` by `/nova-wrap` (find / create the PR/MR) and `/nova-rework` (fetch review feedback). One agent, two modes.
+`nova-tracker` does for [every other work tracker](../integrations/trackers.md) (Linear, Trello, GitHub or GitLab issues, Asana, ClickUp, monday.com, Azure DevOps, YouTrack) what `nova-jira` does for Jira: `/nova-tracker show`, `list`, `comment` and `states`.
+
+The same agents are also used **automatically**: the ticket agent (`nova-jira` or `nova-tracker`) by `/nova-start` (fetch, assign, move to "In Progress") and `/nova-wrap` (move to "Code Review"); `nova-github` / `nova-gitlab` by `/nova-wrap` (find / create the PR/MR) and `/nova-rework` (fetch review feedback). One agent, two modes.
 
 ## Pieces in one paragraph
 
 * **Commands** (`novaspec/commands/*.md`) — markdown with imperative instructions for the agent. One per `/nova-*` slash command.
-* **Skills** (`novaspec/skills/<name>/SKILL.md`) — reusable units invoked by commands. Six ship: `close-requirement`, `write-decision`, `update-service-context`, and three MCP agents — `nova-jira` (Atlassian MCP), `nova-github` (GitHub MCP), `nova-gitlab` (GitLab MCP).
-* **Agents** (`novaspec/agents/*.md`) — sub-agents that run in their own context window. Two ship: `context-loader` (loads memory at `/nova-start`) and `nova-review-agent` (runs the review).
+* **Skills** (`novaspec/skills/<name>/SKILL.md`) — reusable units invoked by commands. Seven ship: `close-requirement`, `write-decision`, `update-service-context`, and four MCP agents — `nova-jira` (Atlassian MCP), `nova-tracker` (the MCP server of any other work tracker), `nova-github` (GitHub MCP), `nova-gitlab` (GitLab MCP).
+* **Agents** (`novaspec/agents/*.md`) — sub-agents that run in their own context window. Five ship: `context-loader` (loads memory at `/nova-start`), `nova-review-agent` (runs the review), and the three that only [`/nova-factory`](nova-factory.md) uses — `nova-factory-planner`, `nova-factory-coder` and `nova-factory-merger`.
 * **Guardrails** (`novaspec/guardrails/`) — deterministic preconditions. `checklist.md` lists 7 invariants; `proposal-closed.sh` and `review-checks.sh` are bash scripts that exit non-zero to block.
 * **Templates** (`novaspec/templates/*.md`) — starting shapes for `proposal.md`, `tasks.md`, `commit.md`, `pr-body.md`, `review.md`, `status-report.md`, `ticket-summary.md`.
 * **CLI** (`bin/nova-spec.js` → `lib/`) — `init`, `sync`, `mcp`, `forge`, `source`. The CLI is what `npx nova-spec ...` runs; the slash commands invoke it for deterministic local operations (forge detection, PR/MR vocabulary, source path lookup). It never calls an external API.

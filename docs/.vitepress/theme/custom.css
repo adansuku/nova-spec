@@ -1,0 +1,20 @@
+/* Diagrams are wide: keep their text readable and let the figure scroll sideways. */
+.diagram {
+  margin: 1.5rem 0 0.5rem;
+  overflow-x: auto;
+  border-radius: 12px;
+}
+.diagram p {
+  margin: 0;
+}
+.diagram img {
+  display: block;
+  width: 100%;
+  min-width: 1360px;
+  max-width: none;
+}
+.diagram-note {
+  margin-top: 0.25rem;
+  font-size: 0.85rem;
+  color: var(--vp-c-text-2);
+}

@@ -19,6 +19,21 @@ config, nothing to switch off. Both ways can live in the same repo, and a ticket
 factory couldn't finish continues with the normal commands.
 :::
 
+## The whole picture
+
+<div class="diagram">
+
+![nova-factory on top of nova-spec in five lanes: your work list, the /nova-factory command, the orchestrator with its thread pool, the nova-spec flow with one agent per step, and the fix rounds. Every thread ends ready, with its PR or MR open, or parked for a person.](/diagrams/nova-factory.svg)
+
+</div>
+
+<p class="diagram-note">Scroll sideways on a narrow screen, or <a href="https://adansuku.github.io/nova-spec/diagrams/nova-factory.svg" target="_blank" rel="noreferrer">open the diagram on its own</a>.</p>
+
+Follow the green line from your work list to your review. Lanes 02, 03 and 05 are what the
+factory adds. Lane 04 was already there: it is the [step-by-step flow](overview.md), and
+the label under each card says which agent does that step inside a thread. A dashed red
+line is a thread stopping for a person.
+
 ## What a thread is
 
 ```text

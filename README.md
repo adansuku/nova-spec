@@ -22,7 +22,11 @@
 
 ## What it is
 
-`nova-spec` adds seven `/nova-*` slash commands to Claude Code (and OpenCode) that turn a ticket into a traceable change: classify, close requirements, plan, implement task by task, review, and wrap up with commit + PR + memory update.
+`nova-spec` adds `/nova-*` slash commands to Claude Code (and OpenCode) that turn a ticket into a traceable change: classify, close requirements, plan, implement task by task, review, and wrap up with commit + PR + memory update.
+
+<p align="center">
+  <img src="docs/public/diagrams/nova-spec-flow.svg" alt="The nova-spec flow in three lanes: a ticket or a task goes through /nova-start, /nova-spec, /nova-plan, /nova-build, /nova-review and /nova-wrap; the wrap opens the PR or MR and updates the memory the next ticket starts from; /nova-rework applies the reviewer's changes.">
+</p>
 
 Architectural memory (`context/decisions/`, `context/gotchas/`, `context/services/`) lives in atomic markdown files that humans edit and `grep` finds.
 
@@ -84,7 +88,7 @@ No code yet. The agent classified the work, created the branch, and pulled in on
 
 | Command | What it does |
 |---|---|
-| `/nova-start <TICKET>` | Pulls the ticket, classifies it (quick-fix / feature / architecture), creates a branch, loads context |
+| `/nova-start <TICKET>` | Pulls the ticket, classifies it (quick-fix / feature / architecture), creates a branch, loads context. With no ticket: `/nova-start "what to do"` |
 | `/nova-spec` | Closes open decisions and writes `proposal.md` |
 | `/nova-plan` | Translates the spec into `tasks.md` (plan + tasks) |
 | `/nova-build` | Executes tasks one by one with incremental review |
@@ -99,9 +103,17 @@ No code yet. The agent classified the work, created the branch, and pulled in on
 
 `quick-fix` tickets skip `/nova-spec` and `/nova-plan`. **Jira ticket reaches "Done" automatically when the PR merges** via Jira's native GitHub / GitLab integration — nova-spec doesn't do that step.
 
-### MCP agents (Jira, GitHub, GitLab)
+### The factory (optional)
 
-All integrations run through MCP servers — no REST clients, no `gh` / `glab`, no API tokens in config. Three thin agents call their server's tools, both inside the `/nova-*` flow and on demand:
+`/nova-factory PROJ-41 PROJ-42 "a task with no ticket"` runs that same flow on several tickets at once: one git worktree per ticket and one agent per step. It stops at the PR / MR, and anything in doubt waits for a person. [How it works](https://adansuku.github.io/nova-spec/flow/nova-factory).
+
+<p align="center">
+  <img src="docs/public/diagrams/nova-factory.svg" alt="nova-factory on top of nova-spec in five lanes: your work list, the /nova-factory command, the orchestrator with its thread pool, the nova-spec flow with one agent per step, and the fix rounds. Every thread ends ready, with its PR or MR open, or parked for a person.">
+</p>
+
+### MCP agents (work tracker, GitHub, GitLab)
+
+All integrations run through MCP servers — no REST clients, no `gh` / `glab`, no API tokens in config. Thin agents call their server's tools, both inside the `/nova-*` flow and on demand. `nova-jira` is shown here; `nova-tracker` does the same for [Linear, Trello and the other trackers](https://adansuku.github.io/nova-spec/integrations/trackers):
 
 | Command | What it does |
 |---|---|
