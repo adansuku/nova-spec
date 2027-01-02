@@ -32,6 +32,19 @@ Running `sync` outside a project that has `novaspec/`.
 
 **Fix**: `cd` to your project root, or run `npx nova-spec init` first.
 
+### Claude says `novaspec/config.yml needs attention` when I open it
+
+The session-start hook checks the configuration and found something: a value nova-spec
+doesn't recognise, a key with a typo, a missing MCP server. See the list and the fix for
+each item with:
+
+```bash
+npx nova-spec config --check
+```
+
+Most of them are fixed by `npx nova-spec config`, which asks for the values and rewrites
+the file. See [Configuration → When the file is wrong](configuration.md#when-the-file-is-wrong).
+
 ## Slash commands not appearing
 
 ### `/nova-*` doesn't show up in the autocomplete

@@ -23,6 +23,7 @@ export default defineConfig({
 
     nav: [
       { text: 'Getting started', link: '/getting-started' },
+      { text: 'Configuration', link: '/configuration' },
       { text: 'Flow', link: '/flow/overview' },
       { text: 'Customization', link: '/customization/overview' },
       { text: 'Reference', link: '/reference/config-yml' },
@@ -32,6 +33,7 @@ export default defineConfig({
     sidebar: [
       { text: 'Welcome', link: '/' },
       { text: 'Getting started', link: '/getting-started' },
+      { text: 'Configuration', link: '/configuration' },
 
       {
         text: 'Flow',

@@ -68,6 +68,9 @@ Steps:
 9. Migrates `config.yml` (idempotent). If a legacy config is migrated to the MCP agents schema, also configures `.mcp.json` once (see [config.yml → Migration](config-yml.md#migration-from-older-configs))
 10. Refreshes the `SessionStart` hook command (in case it changed)
 11. Regenerates the manifest
+12. Checks `novaspec/config.yml` and lists anything wrong with it (the same list as [`config --check`](#config))
+
+`sync --hook` is the form the `SessionStart` hook runs: the report above goes to `~/.nova-spec.log`, and the only thing printed is a JSON notice for Claude Code when the configuration has a problem. See [Auto-sync hook](../architecture/auto-sync-hook.md#config-check).
 
 Output is sectioned: `+ new`, `↻ updated`, `⚠ NOT updated`, `− removed`, `⚠ removed upstream but kept`.
 
@@ -92,6 +95,14 @@ It asks what you want to change and only asks about that:
 | Models | A model for each factory step: `default`, `nova-plan`, `nova-build`, `nova-review`, `nova-wrap` |
 
 Then it shows the change as a line diff, asks, saves the previous file to `~/.nova-spec-backups/`, writes the new one and adds any MCP server the new config needs to `.mcp.json`. Keys it didn't ask about keep their values; comments you added by hand are not kept, because the file is rendered again.
+
+To only check the file, without changing anything:
+
+```bash
+npx nova-spec config --check
+```
+
+It lists what is wrong and the command that fixes each thing, and exits 1 if any of them stops a command from working. The same check runs when you open Claude Code. See [Configuration → When the file is wrong](../configuration.md#when-the-file-is-wrong).
 
 For scripts, set keys directly:
 

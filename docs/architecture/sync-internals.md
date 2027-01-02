@@ -141,7 +141,7 @@ Idempotency is by detection: if the migration's `detect` returns false (already 
 After file updates, `ensureSessionStartHook(destDir)` ensures the hook in `.claude/settings.local.json` (and `.opencode/settings.local.json` if present) matches the current expected command. Identification is by a marker in the command string:
 
 ```bash
-npx nova-spec@latest sync >> ~/.nova-spec.log 2>&1 || true # nova-spec auto-sync
+npx nova-spec@latest sync --hook 2>> ~/.nova-spec.log || true # nova-spec auto-sync
 ```
 
 The `# nova-spec auto-sync` substring is the marker. Any hook in the array containing it is treated as ours. Other hooks (yours, your team's) are preserved untouched.
