@@ -244,7 +244,7 @@ Wrong key, wrong project prefix, or your Atlassian account can't see it. Verify 
 Your workflow uses different names. `nova-jira` lists the available transitions, asks which one to use, and saves it in `agents.nova-jira.transitions`. Nothing to do up front.
 
 ### Upgrading from a token-based install
-`npx nova-spec sync` migrates `config.yml` automatically (old `jira:` / `gitlab:` blocks and `forge.cli` → `agents:`; tokens dropped; comments in the old file are lost) and adds the MCP servers to `.mcp.json`. Then `/mcp`. You can remove `JIRA_API_TOKEN` / `GITLAB_TOKEN` from your shell rc.
+`npx nova-spec migrate --dry-run` shows what will change in `config.yml`; `npx nova-spec migrate` applies it. `npx nova-spec sync` does the same migration automatically (old `jira:` / `gitlab:` blocks and `forge.cli` → `agents:`; tokens dropped; comments in the old file are lost) and adds the MCP servers to `.mcp.json`. Either way the old file is saved to `~/.nova-spec-backups/` first. Then `/mcp`. You can remove `JIRA_API_TOKEN` / `GITLAB_TOKEN` from your shell rc.
 
 ### Slash commands don't appear in autocomplete
 1. Restart Claude Code (sometimes caches the listing)

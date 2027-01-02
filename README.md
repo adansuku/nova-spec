@@ -153,6 +153,13 @@ npx nova-spec sync
 
 It updates only the files you haven't edited locally and reports the rest.
 
+Coming from an older version whose `config.yml` still holds API tokens? See what the upgrade changes before it happens:
+
+```bash
+npx nova-spec migrate --dry-run   # show the changes, write nothing
+npx nova-spec migrate             # apply them; the old file is backed up first
+```
+
 ## Principles
 
 - **No skipping steps.** Each command has a guardrail that checks preconditions.

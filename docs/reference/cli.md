@@ -73,6 +73,30 @@ Output is sectioned: `+ new`, `↻ updated`, `⚠ NOT updated`, `− removed`, `
 
 See [Architecture → Sync internals](../architecture/sync-internals.md).
 
+## `migrate`
+
+Bring an older install's `novaspec/config.yml` up to date, showing every change first.
+
+```bash
+npx nova-spec migrate --dry-run   # show what would change; write nothing
+npx nova-spec migrate             # show it, ask, then apply
+npx nova-spec migrate --yes       # apply without asking (scripts, CI)
+```
+
+`sync` already migrates an old config on its own. `migrate` is the same upgrade done in the open:
+
+1. **Explains the changes** in words (`jira:` becomes `agents.nova-jira`, `forge.cli` is removed, which secrets are dropped…) and **prints a line diff** of the file. Values of secret-looking keys are printed as `••••`.
+2. **Backs up the current file** to `~/.nova-spec-backups/<project>-config-<timestamp>.yml`, readable only by you. It lives outside the repo because an old config usually holds tokens. If the backup can't be written, nothing is migrated. Set `NOVA_SPEC_BACKUP_DIR` to keep the copies somewhere else.
+3. **Rewrites `config.yml`** in the current schema.
+4. **Adds the MCP servers** the config needs to `.mcp.json` (what [`mcp`](#mcp) does).
+5. **Stops gitignoring `config.yml`** if no secret is left in it, so the team can commit it. See [Sharing an existing config](config-yml.md#sharing-an-existing-config).
+
+Run on a config that is already current, it skips steps 1–3 and still does 4 and 5, so it is safe to run twice.
+
+Without a terminal (a pipe, CI) and without `--yes`, it prints the changes and applies nothing. Exits 1 if `config.yml` is missing or has invalid YAML; the file is never rewritten in that case.
+
+The backup is the only copy of the dropped tokens. Once `/mcp` works for every server, delete it.
+
 ## `mcp`
 
 (Re)generate the project's `.mcp.json` from `novaspec/config.yml`.
@@ -157,10 +181,11 @@ exit 1 and `✗ Path escapes the nova-spec package`.
 |---|---|
 | `init` | `lib/installer.js` |
 | `sync` | `lib/sync.js` |
+| `migrate` | `lib/cli.js` → `runMigrate` → `lib/migrate-config.js` (`planMigration`, `migrateConfig`) |
 | `mcp` | `lib/cli.js` → `runMcp` → `lib/mcp.js` |
 | `forge` | `lib/cli.js` → `runForge` → `lib/forge.js` |
 | `source` | `lib/cli.js` → `runSource` |
 | Config schema | `lib/config.js` (`normalizeConfig`, `renderConfig`) |
-| Migrations | `lib/migrate-config.js` (called from `sync`) |
+| Migrations | `lib/migrate-config.js` (called from `sync` and `migrate`) |
 
 Edit any of these in your project to change CLI behavior — but remember sync hash-compares them too: your edits survive updates.

@@ -17,6 +17,9 @@ const path = require('path');
 const os = require('os');
 const assert = require('assert');
 
+// Migrations back the old config up; keep those copies out of the real home
+process.env.NOVA_SPEC_BACKUP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-backups-'));
+
 const sync = require('../lib/sync.js');
 const { migrateConfig } = require('../lib/migrate-config.js');
 const { detectForge } = require('../lib/forge.js');
@@ -701,6 +704,124 @@ test('sync migrates a token-based config and stops ignoring it', () => {
   const config = fs.readFileSync(path.join(dir, 'novaspec', 'config.yml'), 'utf8');
   assert.ok(!config.includes('ATATT-secret') && !config.includes('dev@acme.test'), 'secrets gone');
   assert.ok(!fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').includes('novaspec/config.yml'), 'shared');
+});
+
+// `nova-spec migrate`: the upgrade of an old config, shown before it is done
+test('a migration is planned without writing, backed up before writing, and never prints a secret', () => {
+  const { planMigration, diffLines, backupDir } = require('../lib/migrate-config.js');
+  const { maskSecretLine } = require('../lib/share-config.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-migrate-'));
+  fs.mkdirSync(path.join(dir, 'novaspec'));
+  const cfg = path.join(dir, 'novaspec', 'config.yml');
+  const old = [
+    '# team notes',
+    'jira:',
+    '  url: https://acme.atlassian.net',
+    '  email: dev@acme.test',
+    '  token: "ATATT-supersecret"',
+    '  project: ACME',
+    '  transitions:',
+    '    done: "31"',
+    'forge:',
+    '  type: gitlab',
+    '  cli: glab',
+    'gitlab:',
+    '  host: https://git.acme.test',
+    '  token: glpat-abcdef',
+    'branch:',
+    '  base: develop',
+    '',
+  ].join('\n');
+  fs.writeFileSync(cfg, old);
+
+  // Planning touches nothing
+  const plan = planMigration(cfg);
+  assert.strictEqual(fs.readFileSync(cfg, 'utf8'), old, 'plan does not write');
+  assert.deepStrictEqual(plan.applied, ['agents-via-mcp']);
+  assert.deepStrictEqual(plan.secrets.sort(), ['gitlab.token', 'jira.email', 'jira.token']);
+  assert.ok(plan.changes.some((c) => c.includes('secrets are dropped')));
+  assert.ok(plan.changes.some((c) => c.includes('forge.cli')));
+  assert.ok(plan.changes.some((c) => c.includes('on_pr')), 'says the done transition changes meaning');
+
+  // What the command prints: removed lines are masked, so no secret value reaches the terminal
+  const shown = diffLines(plan.original, plan.migrated)
+    .map(({ sign, line }) => (sign === '-' ? maskSecretLine(line) : line))
+    .join('\n');
+  for (const secret of ['supersecret', 'glpat-abcdef', 'dev@acme.test']) {
+    assert.ok(!shown.includes(secret), `${secret} is not printed`);
+  }
+  assert.ok(shown.includes('url: https://acme.atlassian.net'), 'ordinary values are shown');
+  assert.strictEqual(maskSecretLine('  project: ACME'), '  project: ACME');
+  assert.strictEqual(maskSecretLine('  apiKey: abc'), '  apiKey: ••••');
+
+  // Applying keeps the old file, byte for byte, outside the repo and private
+  const result = migrateConfig(cfg);
+  assert.ok(result.backup.startsWith(backupDir()), 'backup lives in the backup dir');
+  assert.ok(!result.backup.startsWith(dir), 'and not inside the project');
+  assert.strictEqual(fs.readFileSync(result.backup, 'utf8'), old);
+  if (process.platform !== 'win32') assert.strictEqual(fs.statSync(result.backup).mode & 0o777, 0o600);
+  const migrated = yaml.load(fs.readFileSync(cfg, 'utf8'));
+  assert.strictEqual(migrated.branch.base, 'develop');
+  assert.strictEqual(migrated.agents['nova-jira'].site, 'acme.atlassian.net');
+  assert.strictEqual(migrated.agents['nova-gitlab'].host, 'https://git.acme.test');
+  for (const secret of ['supersecret', 'glpat-abcdef', 'dev@acme.test']) {
+    assert.ok(!fs.readFileSync(cfg, 'utf8').includes(secret), `${secret} is gone from config.yml`);
+  }
+
+  // Nothing left to do: no second backup
+  const before = fs.readdirSync(backupDir()).length;
+  assert.deepStrictEqual(planMigration(cfg).changes, []);
+  assert.deepStrictEqual(migrateConfig(cfg).applied, []);
+  assert.strictEqual(fs.readdirSync(backupDir()).length, before);
+
+  // A backup that can't be written stops the migration instead of losing the tokens
+  fs.writeFileSync(cfg, old);
+  const blocked = path.join(dir, 'not-a-dir');
+  fs.writeFileSync(blocked, '');
+  const saved = process.env.NOVA_SPEC_BACKUP_DIR;
+  process.env.NOVA_SPEC_BACKUP_DIR = path.join(blocked, 'backups');
+  try {
+    const failed = migrateConfig(cfg);
+    assert.strictEqual(failed.error, 'backup-failed');
+    assert.strictEqual(fs.readFileSync(cfg, 'utf8'), old, 'config untouched when the backup fails');
+  } finally {
+    process.env.NOVA_SPEC_BACKUP_DIR = saved;
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// The command itself, end to end, in a project that still gitignores its config
+test('nova-spec migrate --dry-run changes nothing; --yes migrates, adds MCP servers and shares the config', () => {
+  const { execFileSync } = require('child_process');
+  const bin = path.join(__dirname, '..', 'bin', 'nova-spec.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-migrate-cli-'));
+  fs.mkdirSync(path.join(dir, 'novaspec'));
+  const cfg = path.join(dir, 'novaspec', 'config.yml');
+  const old = 'jira:\n  url: https://acme.atlassian.net\n  token: "ATATT-supersecret"\n  project: ACME\n';
+  const ignore = 'node_modules/\n# nova-spec (local)\nnovaspec/config.yml\n# /nova-spec\n';
+  fs.writeFileSync(cfg, old);
+  fs.writeFileSync(path.join(dir, '.gitignore'), ignore);
+  const run = (...args) => execFileSync(process.execPath, [bin, 'migrate', ...args], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+  const dry = run('--dry-run');
+  assert.ok(dry.includes('Dry run: nothing was changed'));
+  assert.ok(!dry.includes('supersecret'), 'the token is not printed');
+  assert.strictEqual(fs.readFileSync(cfg, 'utf8'), old);
+  assert.strictEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8'), ignore);
+  assert.ok(!fs.existsSync(path.join(dir, '.mcp.json')));
+
+  // Without a terminal and without --yes it asks for nothing and applies nothing
+  assert.ok(run().includes('Not applied'));
+  assert.strictEqual(fs.readFileSync(cfg, 'utf8'), old);
+
+  const out = run('--yes');
+  assert.ok(out.includes('config.yml migrated'));
+  assert.ok(!fs.readFileSync(cfg, 'utf8').includes('supersecret'));
+  assert.ok(JSON.parse(fs.readFileSync(path.join(dir, '.mcp.json'), 'utf8')).mcpServers.atlassian);
+  assert.ok(!fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').includes('novaspec/config.yml'), 'config is shared');
+
+  assert.ok(run('--yes').includes('already uses the current format'));
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 // The tracker catalog: one entry per tool, every one reachable through MCP
