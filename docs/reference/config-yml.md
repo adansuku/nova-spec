@@ -186,13 +186,19 @@ The migration is idempotent: its output never matches the detection again. You d
 
 ## Sharing an existing config {#sharing-an-existing-config}
 
-Installs made before integrations moved to MCP kept `config.yml` out of git, because it could hold tokens. To share it now:
+Installs made before integrations moved to MCP kept `config.yml` out of git, because it could hold tokens. `npx nova-spec sync` now shares it for you:
 
-1. Run `npx nova-spec sync` once so the file is migrated, and check that no `token:` or `email:` line is left in it.
-2. Remove the `novaspec/config.yml` line from the `# nova-spec (local)` block of your `.gitignore`.
-3. Commit `.gitignore`, `novaspec/config.yml` and `.mcp.json`.
+1. It migrates the file, which drops the tokens.
+2. It checks that nothing in it looks like a secret: no `token`, `password`, `api_key` or `email` key with a value, and no value with a known token prefix.
+3. If the file is clean, it removes the `novaspec/config.yml` line from the `# nova-spec (local)` block of your `.gitignore`. The file then shows up in `git status`.
 
-Teammates pull and are done — their own untracked `config.yml` has to be moved away first if git complains that it would be overwritten. nova-spec never edits your `.gitignore` after the install, so this step is yours.
+What is left for you: read the file once, then commit `.gitignore`, `novaspec/config.yml` and `.mcp.json`.
+
+If something still looks like a secret, the file stays ignored and sync names the key. Remove it and run `npx nova-spec sync` again.
+
+sync only removes the line nova-spec itself added. If your team ignores `novaspec/config.yml` somewhere else in `.gitignore`, that line is yours and stays.
+
+Teammates pull and are done. If git complains that their own untracked `config.yml` would be overwritten, they move it away first.
 
 ## What NOT to put in this file
 

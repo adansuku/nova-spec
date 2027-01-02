@@ -651,6 +651,58 @@ test('migrateConfig keeps factory and models through the agents-via-mcp rewrite'
   assert.deepStrictEqual(migrateConfig(cfg).applied, [], 'idempotent');
 });
 
+// Installs made before 1.1 gitignored config.yml; sync shares it once it is clean
+test('shareConfig un-ignores a clean config.yml and refuses one with secrets', () => {
+  const { shareConfig, findSecrets } = require('../lib/share-config.js');
+  const { normalizeConfig } = require('../lib/config.js');
+  const dir = tmpDir();
+  const gitignore = path.join(dir, '.gitignore');
+  const cfg = path.join(dir, 'novaspec', 'config.yml');
+  const block = ['node_modules/', '', '# nova-spec (local)', 'novaspec/.nova-manifest.json', 'novaspec/config.yml', '.env', '# /nova-spec', ''];
+  fs.mkdirSync(path.join(dir, 'novaspec'));
+
+  assert.strictEqual(shareConfig(dir).status, 'unchanged', 'nothing to do without the files');
+
+  // A leftover token keeps the file ignored, and names where it is
+  fs.writeFileSync(gitignore, block.join('\n'));
+  fs.writeFileSync(cfg, 'agents:\n  nova-jira:\n    site: acme.atlassian.net\n    token: "abc123"\n');
+  assert.deepStrictEqual(shareConfig(dir), { status: 'secrets', secrets: ['agents.nova-jira.token'] });
+  assert.ok(fs.readFileSync(gitignore, 'utf8').includes('novaspec/config.yml'), 'still ignored');
+
+  // Clean: the line goes, the rest of the block stays, the old header is corrected
+  fs.writeFileSync(cfg, '# This file is gitignored — do not push it to the repo.\nagents:\n  nova-jira:\n    site: acme.atlassian.net\n    token: ""\n');
+  assert.strictEqual(shareConfig(dir).status, 'shared');
+  const after = fs.readFileSync(gitignore, 'utf8').split('\n');
+  assert.ok(!after.includes('novaspec/config.yml'), 'no longer ignored');
+  assert.deepStrictEqual(after, block.filter((l) => l !== 'novaspec/config.yml'), 'nothing else changed');
+  assert.ok(fs.readFileSync(cfg, 'utf8').startsWith('# Commit this file'), 'header says to commit it');
+  assert.strictEqual(shareConfig(dir).status, 'unchanged', 'idempotent');
+
+  // A line the team added outside the nova-spec block is theirs
+  fs.writeFileSync(gitignore, 'novaspec/config.yml\n' + block.filter((l) => l !== 'novaspec/config.yml').join('\n'));
+  assert.strictEqual(shareConfig(dir).status, 'unchanged');
+  assert.ok(fs.readFileSync(gitignore, 'utf8').startsWith('novaspec/config.yml'), 'team line untouched');
+
+  assert.deepStrictEqual(findSecrets({ a: { email: 'x@y.z' }, b: 'ghp_abcdef', c: { host: 'https://gitlab.com' } }), ['a.email', 'b']);
+  // What the wizard writes never trips the check
+  assert.deepStrictEqual(findSecrets(normalizeConfig({})), []);
+});
+
+// The whole upgrade in one sync: tokens dropped by the migration, then the file is shared
+test('sync migrates a token-based config and stops ignoring it', () => {
+  const dir = tmpDir();
+  fs.mkdirSync(path.join(dir, 'novaspec'));
+  fs.writeFileSync(path.join(dir, '.gitignore'), '# nova-spec (local)\nnovaspec/config.yml\n.env\n# /nova-spec\n');
+  fs.writeFileSync(
+    path.join(dir, 'novaspec', 'config.yml'),
+    'jira:\n  url: https://acme.atlassian.net\n  email: dev@acme.test\n  token: "ATATT-secret"\n  project: ACME\n'
+  );
+  sync.sync(dir); // no await inside: the work is done when it returns
+  const config = fs.readFileSync(path.join(dir, 'novaspec', 'config.yml'), 'utf8');
+  assert.ok(!config.includes('ATATT-secret') && !config.includes('dev@acme.test'), 'secrets gone');
+  assert.ok(!fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').includes('novaspec/config.yml'), 'shared');
+});
+
 // config.yml is team-shared: the installer must not gitignore it, and a clone
 // that already has it must reuse it instead of asking again
 test('installer keeps config.yml out of .gitignore and reuses a committed one', () => {
