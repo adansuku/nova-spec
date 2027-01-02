@@ -91,7 +91,9 @@ TERM=$(npx nova-spec forge term)
 
 ### 5b. Move the ticket to Code Review
 
-Only if `ticket_system` is not `none`. The ticket agent is `nova-jira` for `jira` and
+Only if `ticket_system` is not `none` and the ticket exists in the tracker: an id like
+`TASK-01021530` (`TASK-` and eight or nine digits) was made by `/nova-start` or
+`/nova-factory` for a task without a ticket, so there is nothing to move. The ticket agent is `nova-jira` for `jira` and
 `nova-tracker` for any other tracker: ticket agent → **transition `<TICKET>` on_pr**
 (target in `agents.nova-jira.transitions.on_pr` or `agents.nova-tracker.states.on_pr`).
 Optionally add the PR/MR link as a comment (**comment** operation, confirm first). Don't

@@ -12,8 +12,9 @@ The entry point. Turns a ticket key into a working branch with the right context
 
 ## What it does, in order
 
-1. **Fetches the ticket**. Path depends on `ticket_system` in `config.yml`:
+1. **Fetches the ticket**. If you pass a description instead of an id (`/nova-start "add retry to the uploader"`), there is no ticket to fetch: see [Without a ticket](#without-a-ticket). Otherwise the path depends on `ticket_system` in `config.yml`:
    - `jira` → invokes the [`nova-jira` agent](../integrations/jira.md) (operation **get**), which reads the ticket through the Atlassian MCP server. Validates the key matches `[A-Z][A-Z0-9]+-[0-9]+` first.
+   - another tracker (`linear`, `trello`, `github`, …) → invokes the [`nova-tracker` agent](../integrations/trackers.md), which reads it through that tool's MCP server.
    - `none` → asks you to paste title, description, acceptance criteria, comments. No format check on the identifier.
 2. **Classifies the work** into `quick-fix` (<2h, no spec needed), `feature` (2h–3d, full flow), or `architecture` (>3d, requires documented decision in `/nova-wrap`). Picks the more conservative option when torn.
 3. **Identifies affected services** from the ticket text, matched against `context/services/<name>.md`. Asks you if unclear.
@@ -21,6 +22,19 @@ The entry point. Turns a ticket key into a working branch with the right context
 5. **Loads context** by invoking the [`context-loader` agent](overview.md) in its own context window. The agent reads `context/stack.md`, `context/conventions.md`, the relevant service files, and 3–5 decisions/gotchas whose names match the ticket scope.
 6. **Assigns and moves the ticket** (only `ticket_system: jira`) — through `nova-jira`: assigns it to you if unassigned, and moves it to `agents.nova-jira.transitions.in_progress` (default `"In Progress"`, matched by name or id) if it isn't there already. If no transition matches, the agent asks which one to use and saves it in `config.yml`.
 7. **Prints the summary** using `novaspec/templates/ticket-summary.md` and points you at the next step.
+
+## Without a ticket {#without-a-ticket}
+
+Not every change has a ticket. Pass what you want done, in quotes:
+
+```text
+/nova-start "add a retry with backoff to the uploader"
+```
+
+* It works with any `ticket_system`. No tracker is read or changed.
+* The description is the ticket. Acceptance criteria are not invented: `/nova-spec` closes them with you.
+* The task gets an id from the date and time, such as `TASK-01021530`. It names the branch (`feature/TASK-01021530-uploader-retry`), the folder under `context/changes/` and the commit.
+* `/nova-wrap` opens the PR / MR as usual and skips the tracker step.
 
 ## Guardrails
 

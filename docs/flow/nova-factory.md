@@ -107,6 +107,19 @@ models:                # model per step — "" = the session's model
 a fresh worktree has none (`node_modules/` and other gitignored files don't come along).
 If your repo doesn't commit `novaspec/config.yml` yet, the factory copies it into each worktree.
 
+## Tasks without a ticket
+
+An item can be a description instead of a ticket id. Put it in quotes and separate the
+items with `;`:
+
+```text
+/nova-factory PROJ-41; "rename the uploader's timeout option to timeout_ms"; PROJ-42
+```
+
+Each one becomes a thread like any other, with an id such as `TASK-010215302` for its
+branch and folder. No tracker is read or changed for it. A description that leaves a
+decision open is parked at the plan step, with the questions, exactly like a vague ticket.
+
 ## Which tickets to send
 
 Good factory tickets are small and closed: the description says what to build, the

@@ -1,11 +1,11 @@
 ---
 description: Run several tickets at once — one worktree per ticket; one agent plans, one codes, one reviews, one opens the PR/MR
-argument-hint: <TICKET-ID> [<TICKET-ID> ...]
+argument-hint: <TICKET-ID | "what to do"> [; <TICKET-ID | "what to do"> ...]
 ---
 
 You are the orchestrator of the nova-spec factory.
 
-Tickets for this run: **$ARGUMENTS**
+Work for this run: **$ARGUMENTS** — ticket ids, descriptions of tasks that have no ticket, or both.
 
 The factory runs the same flow as the interactive commands
 (`/nova-start → /nova-spec → /nova-plan → /nova-build → /nova-review → /nova-wrap`),
@@ -64,8 +64,24 @@ A missing `factory:` or `models:` section is not an error: use the defaults.
 
 ### 2. Check the tickets before launching anything
 
-Split `$ARGUMENTS` on spaces and commas and drop duplicates. With no ticket, print the
-usage (`/nova-factory <TICKET> [<TICKET> ...]`) and stop.
+Read the items of `$ARGUMENTS`:
+
+1. Every quoted string is one item: a **task without a ticket**.
+2. Split what is left on `;`, `,` and line breaks. A piece with no spaces is a ticket id.
+   A piece with spaces is a list of ticket ids if every word looks like one for this
+   tracker; otherwise the whole piece is a task without a ticket.
+
+Drop duplicates. With no item, print the usage
+(`/nova-factory PROJ-41 PROJ-42` or `/nova-factory PROJ-41; "what to do"; …`) and stop.
+
+**Tasks without a ticket** work with every `ticket_system`. The description is the ticket:
+title from its first sentence, no acceptance criteria made up. Give each one an id: run
+`date +TASK-%m%d%H%M` once and append the item's position in the list (`TASK-010215301`,
+`TASK-010215302`, …). Use it as `<TICKET>`. No tracker is read or changed for them, and
+their merger gets ticket system `none`. A description too vague to plan isn't rejected
+here: the planner parks it with its questions.
+
+For the items that are ticket ids:
 
 - **`ticket_system: jira`** — every key must match `[A-Z][A-Z0-9]+-[0-9]+`. Fetch each
   ticket with the `nova-jira` agent → **get `<TICKET>`**. A ticket that doesn't exist is
@@ -78,7 +94,8 @@ usage (`/nova-factory <TICKET> [<TICKET> ...]`) and stop.
 - **`ticket_system: none`** — ask the user to paste title, description and acceptance
   criteria of every ticket now, in one go. Don't start until you have all of them.
 
-The agent that applies (`nova-jira` or `nova-tracker`) is **the ticket agent** below.
+The agent that applies (`nova-jira` or `nova-tracker`) is **the ticket agent** below. A
+task without a ticket has none.
 
 Never make up ticket content.
 
@@ -108,7 +125,8 @@ git worktree add .nova-factory/<TICKET> -b <branch> origin/<base>
   worktree doesn't have it: copy it there when it's missing
   (`cp novaspec/config.yml .nova-factory/<TICKET>/novaspec/config.yml`).
 - If `factory.setup` is set, run it inside the worktree. If it fails, park the thread.
-- With a ticket agent → **assign `<TICKET>` me** and **transition `<TICKET>` in_progress**.
+- With a ticket agent (never for a task without a ticket) → **assign `<TICKET>` me** and
+  **transition `<TICKET>` in_progress**.
   A state that doesn't match is skipped and reported: nobody is there to choose another.
 
 **Resume.** If `.nova-factory/<TICKET>/` already exists, don't recreate it. Infer where the

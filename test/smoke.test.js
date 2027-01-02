@@ -743,6 +743,24 @@ test('every work tracker in the catalog resolves to an MCP server and a config b
   assert.ok(!('nova-tracker' in normalizeConfig({ ticket_system: 'none' }).agents), 'no block without a tracker');
 });
 
+// A change with no ticket: the commands agree on how it is recognised and named
+test('tasks without a ticket get the same id scheme in /nova-start, /nova-factory and /nova-wrap', () => {
+  const read = (rel) => fs.readFileSync(path.join(__dirname, '..', 'novaspec', rel), 'utf8');
+  const start = read('commands/nova-start.md');
+  const factory = read('commands/nova-factory.md');
+  const wrap = read('commands/nova-wrap.md');
+  for (const [name, text] of [['nova-start', start], ['nova-factory', factory]]) {
+    assert.ok(text.includes('task without a ticket'), `${name} handles a task without a ticket`);
+    assert.ok(text.includes('date +TASK-%m%d%H%M'), `${name} builds the id from the date`);
+  }
+  assert.ok(wrap.includes('task without a ticket') && wrap.includes('TASK-'), 'nova-wrap skips the tracker for it');
+  // The ids the commands show as examples pass the check the Jira path applies to keys,
+  // so guardrails and /nova-status treat them like any ticket
+  const ids = [...start.matchAll(/TASK-\d+/g), ...factory.matchAll(/TASK-\d+/g)].map((m) => m[0]);
+  assert.ok(ids.length >= 3);
+  for (const id of ids) assert.ok(/^[A-Z][A-Z0-9]+-[0-9]+$/.test(id), `${id} is a valid ticket id`);
+});
+
 // Every integration runs through an MCP server. Nothing nova-spec ships may call
 // a REST API, a forge CLI or read an API token; lines that forbid it are fine.
 test('shipped files reach Jira and the forges only through MCP', () => {

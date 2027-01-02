@@ -62,6 +62,17 @@ What changes:
 
 You can leave the `agents.nova-jira` block in `config.yml` even with `ticket_system: none` — it'll just be ignored.
 
+## One task without a ticket
+
+You don't have to switch `ticket_system` for a change that has no ticket. Pass a
+description instead of an id and the tracker is left alone for that task:
+
+```text
+/nova-start "add a retry with backoff to the uploader"
+```
+
+See [/nova-start → Without a ticket](../flow/nova-start.md#without-a-ticket).
+
 ## Hybrid use
 
 If your team uses Jira mostly but occasionally has tickets in a different system, switch the config temporarily for those:
