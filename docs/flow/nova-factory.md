@@ -183,6 +183,12 @@ Each one becomes a thread like any other, with an id such as `TASK-010215302` fo
 branch and folder. No tracker is read or changed for it. A description that leaves a
 decision open is parked at the plan step, with the questions, exactly like a vague ticket.
 
+## Watching it run
+
+Every thread leaves a trail of what it did: each step started and finished, what the agent
+said, where it parked, the PR / MR link. `npx nova-spec board` shows it as a board in your
+browser, column by column. It's optional and read-only. It lives apart from the core, in `extras/`. See [The board](../extras/board.md).
+
 ## Which tickets to send
 
 Good factory tickets are small and closed: the description says what to build, the

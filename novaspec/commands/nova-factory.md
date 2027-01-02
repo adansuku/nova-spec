@@ -69,6 +69,16 @@ From `novaspec/config.yml`:
 
 A missing `factory:` or `models:` section is not an error: use the defaults.
 
+### The trail
+
+Leave a trace of the run for the board (`npx nova-spec board`): at each point marked
+**Trace** below, run the command shown **from the main checkout**. Each call appends one
+line to `.nova-factory/trace.jsonl`; nothing else reads it. If a trace call fails, say so
+in the final report and carry on: the trail never stops a thread. (If it answers
+"Unknown command", an older nova-spec is cached: use `npx nova-spec@latest trace …` for the
+rest of the run.) Keep `--note` to one
+line, in your own words; never paste secrets or whole files into it.
+
 ### 2. Check the tickets before launching anything
 
 Read the items of `$ARGUMENTS`:
@@ -80,6 +90,8 @@ Read the items of `$ARGUMENTS`:
 
 Drop duplicates. With no item, print the usage
 (`/nova-factory PROJ-41 PROJ-42` or `/nova-factory PROJ-41; "what to do"; …`) and stop.
+
+**Trace** `npx nova-spec trace run <each item, quoted>`
 
 **Tasks without a ticket** work with every `ticket_system`. The description is the ticket:
 title from its first sentence, no acceptance criteria made up. Give each one an id: run
@@ -114,6 +126,10 @@ Then, for each ticket:
 - **Already in progress by hand?** If a branch for the ticket exists and there is no
   `.nova-factory/<TICKET>/` worktree, somebody is working on it: leave it out and report it.
 
+**Trace** a ticket left out (missing, in progress by hand, architecture):
+`npx nova-spec trace skipped <TICKET> --title "<title>" --note "<why>"`.
+Every other ticket, once: `npx nova-spec trace queued <TICKET> --title "<title>"`.
+
 ### 3. Open one worktree per ticket
 
 The main checkout is never switched, stashed or modified — the user keeps working there.
@@ -131,7 +147,8 @@ git worktree add .nova-factory/<TICKET> -b <branch> origin/<base>
 - If the repo doesn't commit `novaspec/config.yml` (older installs gitignore it), the
   worktree doesn't have it: copy it there when it's missing
   (`cp novaspec/config.yml .nova-factory/<TICKET>/novaspec/config.yml`).
-- If `factory.setup` is set, run it inside the worktree. If it fails, park the thread.
+- If `factory.setup` is set, run it inside the worktree. If it fails, park the thread
+  (step 5, step `setup`).
 - With a ticket agent (never for a task without a ticket) → **assign `<TICKET>` me** and
   **transition `<TICKET>` in_progress**.
   A state that doesn't match is skipped and reported: nobody is there to choose another.
@@ -171,6 +188,14 @@ not sure, stop and return `RESULT: needs-human — <reason>`.
 Pass the step's model to the subagent when it has one. If the runtime rejects the value,
 run the step on the session's model and say so in the final report.
 
+**Trace** every step, with its step name — `plan`, `code`, `review`, `fix` (the coder in
+`Mode: fix`), `merge-request`, `merge`:
+
+- when you launch it: `npx nova-spec trace started <TICKET> --step <step>`
+- when it returns: `npx nova-spec trace finished <TICKET> --step <step> --result <r> --note "<one line>"`,
+  where `<r>` is `ok` or `needs-human` for the planner, coder and merger, and `pass` (`✓`)
+  or `fail` (`✗`) for the reviewer. The note is the agent's summary or reason.
+
 **Parallelism.** Keep up to `factory.max_parallel` threads in flight. Launch the agents of
 different tickets in the same message so they run concurrently. As soon as a thread's
 step returns, launch its next step; when a thread ends (PR / MR opened, or parked), start
@@ -187,7 +212,8 @@ interpret — counts as `needs-human`.
 no round left parks the thread. Count the rounds per thread and never go past the limit,
 however close the review looks.
 
-**When the PR / MR is open**, note the commit that was pushed
+**When the PR / MR is open** — **Trace** `npx nova-spec trace pr <TICKET> --link <url>` (leave
+`--link` out when there is no URL) — note the commit that was pushed
 (`git -C .nova-factory/<TICKET> rev-parse HEAD`) and remove the worktree with
 `git worktree remove .nova-factory/<TICKET>`. If git refuses because something is
 uncommitted there, leave it and report it. Never delete the branch.
@@ -208,6 +234,8 @@ Its prompt is the one above without the worktree lines: it works only through th
   threads keep planning, coding and reviewing meanwhile.
 - **`needs-human` here doesn't park the thread.** The work is finished and the PR / MR is
   open: report it as "open, not merged" with the gate's reason. No `.parked.md`.
+- **Trace** the outcome: `npx nova-spec trace merged <TICKET> --link <url>`, or
+  `npx nova-spec trace left-open <TICKET> --link <url> --note "<the gate's reason>"`.
 - Don't retry a merge the gate declined, and never merge yourself.
 - Running `/nova-factory <TICKET>` again for a ticket whose PR / MR is open and not
   merged runs only this step.
@@ -217,10 +245,13 @@ Its prompt is the one above without the worktree lines: it works only through th
 - Leave the worktree, the branch and every artifact exactly as they are. No cleanup, no revert.
 - Write `.nova-factory/<TICKET>.parked.md`: the step it stopped at, the agent's reason or
   open questions verbatim, and the date.
+- **Trace** `npx nova-spec trace parked <TICKET> --step <step> --note "<reason, one line>"`.
 - Leave the ticket in the tracker alone.
 - Keep the other threads running.
 
 ### 6. Final report
+
+**Trace** `npx nova-spec trace done` when every thread has ended, then print:
 
 ```
 ## Factory run — <N> tickets

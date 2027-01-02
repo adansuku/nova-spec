@@ -56,6 +56,13 @@ export default defineConfig({
       },
 
       {
+        text: 'Extras (optional)',
+        collapsed: false,
+        items: [
+          { text: 'The board', link: '/extras/board' },
+        ],
+      },
+      {
         text: 'Customization',
         collapsed: false,
         items: [

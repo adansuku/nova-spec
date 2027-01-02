@@ -1158,7 +1158,7 @@ test('shipped files reach Jira and the forges only through MCP', () => {
     /\b(gh|glab)\s+(pr|mr|api|issue|auth|repo)\b/,
     /api\.github\.com|\/rest\/api\/|atlassian\.net\/rest/,
     /\b(JIRA_API_TOKEN|JIRA_TOKEN|GITLAB_TOKEN)\b/,
-    /require\(['"](node:)?https?['"]\)|\bfetch\(/,
+    /require\(['"](node:)?https?['"]\)|\bfetch\((?!['"]\/)/, // fetch('/…') is same-origin
   ];
   const PACKAGE_ROOT = path.join(__dirname, '..');
   const forbids = /\b(no|never|without)\b/i;
@@ -1169,12 +1169,21 @@ test('shipped files reach Jira and the forges only through MCP', () => {
       if (direct.some((re) => re.test(line)) && !forbids.test(line)) offenders.push(`${rel}:${i + 1}: ${line.trim()}`);
     });
   }
-  for (const rel of fs.readdirSync(path.join(PACKAGE_ROOT, 'lib')).filter((f) => f.endsWith('.js'))) {
-    fs.readFileSync(path.join(PACKAGE_ROOT, 'lib', rel), 'utf8').split('\n').forEach((line, i) => {
-      if (direct.some((re) => re.test(line)) && !forbids.test(line)) offenders.push(`lib/${rel}:${i + 1}: ${line.trim()}`);
-    });
+  // The board is the one exception: a local server on 127.0.0.1 that answers the
+  // browser and never makes a request of its own
+  const serverOnly = /^const http = require\('http'\);$/;
+  for (const dir of ['lib', 'extras/board']) {
+    for (const rel of fs.readdirSync(path.join(PACKAGE_ROOT, dir)).filter((f) => f.endsWith('.js'))) {
+      fs.readFileSync(path.join(PACKAGE_ROOT, dir, rel), 'utf8').split('\n').forEach((line, i) => {
+        if (`${dir}/${rel}` === 'extras/board/server.js' && serverOnly.test(line.trim())) return;
+        if (direct.some((re) => re.test(line)) && !forbids.test(line)) offenders.push(`${dir}/${rel}:${i + 1}: ${line.trim()}`);
+      });
+    }
   }
   assert.deepStrictEqual(offenders, [], 'direct calls found');
+  const board = fs.readFileSync(path.join(PACKAGE_ROOT, 'extras', 'board', 'server.js'), 'utf8');
+  assert.ok(!/\bhttps?\.(request|get)\(|\bnet\.connect|require\(['"](node:)?https['"]\)/.test(board), 'board makes no outbound request');
+  assert.ok(!/fetch\(['"]https?:/.test(board), 'the board page only calls its own server');
 });
 
 // config.yml is team-shared: the installer must not gitignore it, and a clone
@@ -1215,6 +1224,254 @@ test('isSameDir recognises the same directory under different spellings', () => 
   assert.strictEqual(sync.isSameDir(dir, link), true, 'symlink to the same directory');
   assert.strictEqual(sync.isSameDir(dir, other), false);
   assert.strictEqual(sync.isSameDir(dir, path.join(dir, 'missing')), false, 'missing path is never "same"');
+});
+
+// ── Board and trail ─────────────────────────────────────────────────────────
+
+function traceRepo() {
+  const { execSync } = require('child_process');
+  const dir = tmpDir();
+  execSync('git init -q', { cwd: dir });
+  return dir;
+}
+
+test('trace validates its input and keeps .nova-factory out of git', () => {
+  const trace = require('../lib/trace.js');
+  const { execSync } = require('child_process');
+  const dir = traceRepo();
+  const bad = [
+    [{ event: 'nope', ticket: 'A-1' }, /event/i],
+    [{ event: 'queued' }, /ticket/i],
+    [{ event: 'queued', ticket: '../etc' }, /ticket/i],
+    [{ event: 'queued', ticket: 'a..b' }, /ticket/i],
+    [{ event: 'started', ticket: 'A-1' }, /step/i],
+    [{ event: 'started', ticket: 'A-1', step: 'deploy' }, /step/i],
+    [{ event: 'finished', ticket: 'A-1', step: 'plan' }, /result/i],
+    [{ event: 'finished', ticket: 'A-1', step: 'plan', result: 'maybe' }, /result/i],
+    [{ event: 'pr', ticket: 'A-1', link: 'javascript:alert(1)' }, /link/i],
+  ];
+  for (const [input, re] of bad) assert.throws(() => trace.appendEvent(dir, input), re, JSON.stringify(input));
+  assert.ok(!fs.existsSync(trace.traceFile(dir)), 'nothing written for bad input');
+
+  trace.appendEvent(dir, { event: 'run', items: ['A-1'] }, new Date('2027-01-02T10:00:00Z'));
+  trace.appendEvent(dir, { event: 'run', items: ['A-2'] }, new Date('2027-01-02T10:00:00Z'));
+  trace.appendEvent(dir, { event: 'queued', ticket: 'A-2', title: 'x'.repeat(500), note: 'n' });
+  const events = trace.readEvents(dir);
+  assert.deepStrictEqual(events.map((e) => e.run), ['20270102T100000', '20270102T100000-2', '20270102T100000-2']);
+  assert.strictEqual(events[2].title.length, 200, 'title is capped');
+  fs.appendFileSync(trace.traceFile(dir), '{"torn":');
+  assert.strictEqual(trace.readEvents(dir).length, 3, 'a torn line is skipped');
+  assert.strictEqual(execSync('git status --porcelain', { cwd: dir, encoding: 'utf8' }), '', 'trail stays out of git');
+});
+
+test('buildState puts each factory event in the right column', () => {
+  const { buildState } = require('../extras/board/state.js');
+  const dir = tmpDir();
+  const ev = (event, ticket, extra = {}) => ({ t: '2027-01-02T10:00:00Z', run: 'R1', event, ticket, ...extra });
+  const events = [
+    { t: '2027-01-02T10:00:00Z', run: 'R1', event: 'run', items: [] },
+    ev('queued', 'Q-1'),
+    ev('queued', 'P-1'), ev('started', 'P-1', { step: 'plan' }),
+    ev('queued', 'C-1'), ev('started', 'C-1', { step: 'code' }),
+    ev('queued', 'F-1'), ev('finished', 'F-1', { step: 'review', result: 'fail' }), ev('started', 'F-1', { step: 'fix' }),
+    ev('queued', 'R-1'), ev('started', 'R-1', { step: 'review' }),
+    ev('queued', 'S-1'), ev('started', 'S-1', { step: 'merge-request' }),
+    ev('queued', 'H-1'), ev('finished', 'H-1', { step: 'plan', result: 'needs-human', note: 'two questions' }),
+    ev('queued', 'K-1'), ev('parked', 'K-1', { step: 'code', note: 'stuck' }),
+    ev('skipped', 'X-1', { note: 'architecture' }),
+    ev('queued', 'O-1'), ev('pr', 'O-1', { link: 'https://example.com/pr/1' }),
+    ev('queued', 'L-1'), ev('pr', 'L-1'), ev('left-open', 'L-1', { note: 'gate said no' }),
+    ev('queued', 'M-1'), ev('pr', 'M-1'), ev('merged', 'M-1'),
+    { t: '2027-01-02T10:01:00Z', run: 'R2', event: 'run', items: [] },
+  ];
+  const state = buildState(dir, { runId: 'R1', events });
+  const col = Object.fromEntries(state.cards.map((c) => [c.ticket, c.column]));
+  assert.deepStrictEqual(col, {
+    'Q-1': 'queued', 'P-1': 'planning', 'C-1': 'coding', 'F-1': 'coding', 'R-1': 'reviewing',
+    'S-1': 'shipping', 'H-1': 'attention', 'K-1': 'attention', 'X-1': 'attention',
+    'O-1': 'pr-open', 'L-1': 'pr-open', 'M-1': 'merged',
+  });
+  const card = (t) => state.cards.find((c) => c.ticket === t);
+  assert.ok(card('L-1').attention, 'a PR the gate left open asks for attention');
+  assert.strictEqual(card('O-1').link, 'https://example.com/pr/1');
+  assert.deepStrictEqual(state.runs.map((r) => r.id).sort(), ['R1', 'R2']);
+  assert.strictEqual(buildState(dir, { events }).run.id, 'R2', 'latest run by default');
+  assert.strictEqual(state.columns.length, 8);
+});
+
+test('buildState places step-by-step tickets from their artifacts', () => {
+  const { buildState } = require('../extras/board/state.js');
+  const dir = tmpDir();
+  const put = (t, files) => {
+    const d = path.join(dir, 'context', 'changes', 'active', t);
+    fs.mkdirSync(d, { recursive: true });
+    for (const [n, c] of Object.entries(files)) fs.writeFileSync(path.join(d, n), c);
+  };
+  put('S-1', { 'proposal.md': '# Spec one\n' });
+  put('S-2', { 'proposal.md': '# p\n', 'tasks.md': '- [x] a\n- [ ] b\n- [ ] c\n' });
+  put('S-3', { 'proposal.md': '# p\n', 'tasks.md': '- [x] a\n- [!] b blocked\n' });
+  put('S-4', { 'proposal.md': '# p\n', 'tasks.md': '- [x] a\n' });
+  put('S-5', { 'proposal.md': '# p\n', 'tasks.md': '- [x] a\n', 'review.md': '✓ Ready for /nova-wrap\n' });
+  put('S-6', { 'proposal.md': '# p\n', 'tasks.md': '- [x] a\n', 'review.md': '✗ Changes needed\n' });
+  const state = buildState(dir, { events: [] });
+  const col = Object.fromEntries(state.cards.map((c) => [c.ticket, c.column]));
+  assert.deepStrictEqual(col, {
+    'S-1': 'planning', 'S-2': 'coding', 'S-3': 'attention', 'S-4': 'reviewing', 'S-5': 'shipping', 'S-6': 'coding',
+  });
+  const s2 = state.cards.find((c) => c.ticket === 'S-2');
+  assert.ok(/1\/3/.test(s2.status), s2.status);
+  assert.deepStrictEqual(s2.files.sort(), ['proposal.md', 'tasks.md']);
+});
+
+test('factory threads without a trail still show up, from their worktree and parked note', () => {
+  const { buildState } = require('../extras/board/state.js');
+  const dir = tmpDir();
+  const wt = (t, files) => {
+    const d = path.join(dir, '.nova-factory', t, 'context', 'changes', 'active', t);
+    fs.mkdirSync(d, { recursive: true });
+    for (const [n, c] of Object.entries(files)) fs.writeFileSync(path.join(d, n), c);
+  };
+  wt('W-1', { 'proposal.md': '# Cache prices\n', 'tasks.md': '- [x] a\n- [ ] b\n' });
+  wt('W-2', { 'proposal.md': '# Export log\n' });
+  fs.writeFileSync(path.join(dir, '.nova-factory', 'W-2.parked.md'),
+    '# W-2 — parked\n\n- Date: 2027-01-02\n- Step: merge request (review passed)\n- Reason (verbatim): needs-human — version clash\n');
+  fs.writeFileSync(path.join(dir, '.nova-factory', 'W-3.parked.md'), '# W-3\n\nThe ticket has no acceptance criteria.\n');
+  fs.writeFileSync(path.join(dir, '.nova-factory', 'trace.jsonl'), '');
+  const events = [
+    { t: '2027-01-02T10:00:00Z', run: 'R1', event: 'run', items: [] },
+    { t: '2027-01-02T10:00:00Z', run: 'R1', event: 'queued', ticket: 'W-1' },
+  ];
+  const cards = Object.fromEntries(buildState(dir, { events }).cards.map((c) => [c.ticket, c]));
+  assert.deepStrictEqual(Object.keys(cards).sort(), ['W-1', 'W-2', 'W-3'], 'no card for trace.jsonl, no duplicate for W-1');
+  assert.strictEqual(cards['W-1'].column, 'queued', 'the trail wins over the worktree');
+  assert.strictEqual(cards['W-2'].column, 'attention');
+  assert.strictEqual(cards['W-2'].status, 'parked at merge request');
+  assert.strictEqual(cards['W-2'].attention, 'needs-human — version clash');
+  assert.strictEqual(cards['W-2'].title, 'Export log');
+  assert.strictEqual(cards['W-3'].attention, 'The ticket has no acceptance criteria.');
+  assert.strictEqual(buildState(dir, { events: [] }).cards.find((c) => c.ticket === 'W-1').status, '1/2 tasks done');
+});
+
+test('ticketFiles only lists the known artifacts of a safe ticket', () => {
+  const { ticketFiles } = require('../extras/board/state.js');
+  const { isSafeTicket } = require('../lib/trace.js');
+  const dir = tmpDir();
+  const d = path.join(dir, '.nova-factory', 'T-1', 'context', 'changes', 'active', 'T-1');
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, 'proposal.md'), 'p');
+  fs.writeFileSync(path.join(d, 'secret.env'), 's');
+  fs.writeFileSync(path.join(dir, '.nova-factory', 'T-1.parked.md'), 'why');
+  assert.deepStrictEqual(ticketFiles(dir, 'T-1').map((f) => f.name).sort(), ['parked.md', 'proposal.md']);
+  for (const t of ['../x', '..', 'a/b', '', '.hidden', 'a..b']) assert.strictEqual(isSafeTicket(t), false, t);
+  assert.deepStrictEqual(ticketFiles(dir, '../T-1'), []);
+});
+
+test('board server is read-only, local-only and serves only listed files', async () => {
+  const http = require('http');
+  const { createServer, listen } = require('../extras/board/server.js');
+  const dir = tmpDir();
+  const d = path.join(dir, 'context', 'changes', 'active', 'T-1');
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, 'proposal.md'), '# Hello\n');
+  fs.writeFileSync(path.join(dir, 'outside.md'), 'no');
+  const server = createServer(() => ({ cwd: dir, events: [] }));
+  const port = await listen(server, 0);
+  assert.strictEqual(server.address().address, '127.0.0.1');
+  const get = (p, { method = 'GET', host = `127.0.0.1:${port}` } = {}) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method, headers: { host } }, (res) => {
+      let body = '';
+      res.on('data', (c) => (body += c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+  try {
+    const page = await get('/');
+    assert.strictEqual(page.status, 200);
+    assert.ok(page.headers['content-security-policy'], 'CSP header');
+    assert.strictEqual(page.headers['x-content-type-options'], 'nosniff');
+    assert.ok(!/innerHTML/.test(page.body), 'page builds the DOM with textContent');
+    const state = JSON.parse((await get('/api/state')).body);
+    assert.strictEqual(state.cards[0].ticket, 'T-1');
+    assert.strictEqual((await get('/api/file?ticket=T-1&name=proposal.md')).body, '# Hello\n');
+    assert.strictEqual((await get('/api/file?ticket=T-1&name=..%2F..%2F..%2Foutside.md')).status, 404);
+    assert.strictEqual((await get('/api/file?ticket=..&name=outside.md')).status, 400);
+    assert.strictEqual((await get('/', { method: 'POST' })).status, 405);
+    assert.strictEqual((await get('/', { host: 'evil.example' })).status, 403, 'DNS-rebinding host refused');
+    assert.strictEqual((await get('/nope')).status, 404);
+  } finally {
+    server.close();
+  }
+});
+
+test('board demo ends with every column in use and cleans up after itself', () => {
+  const { createDemo, TIMELINE, FILES } = require('../extras/board/demo.js');
+  const { buildState } = require('../extras/board/state.js');
+  const demo = createDemo();
+  // Write every demo artifact, then replay the whole timeline
+  for (const [, ticket, name, content] of FILES) {
+    const file = name === 'parked'
+      ? path.join(demo.root, '.nova-factory', `${ticket}.parked.md`)
+      : path.join(demo.root, '.nova-factory', ticket, 'context', 'changes', 'active', ticket, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+  }
+  const events = TIMELINE.map(([at, e]) => ({ t: new Date(Date.UTC(2027, 0, 2) + at * 1000).toISOString(), run: 'DEMO', ...e }));
+  const state = buildState(demo.root, { events });
+  const col = Object.fromEntries(state.cards.map((c) => [c.ticket, c.column]));
+  assert.deepStrictEqual(col, {
+    'PROJ-41': 'pr-open', 'PROJ-42': 'attention', 'PROJ-43': 'attention', 'PROJ-45': 'attention',
+    'TASK-010215304': 'merged', 'PROJ-38': 'coding',
+  });
+  assert.ok(state.run.finished, 'the demo run finishes');
+  assert.ok(demo.now().events.length >= 1, 'the live demo starts with the run event');
+  demo.cleanup();
+  assert.ok(!fs.existsSync(demo.root), 'demo leaves no temp folder');
+});
+
+test('nova-spec trace and board work from the command line', () => {
+  const { spawnSync } = require('child_process');
+  const bin = path.join(__dirname, '..', 'bin', 'nova-spec.js');
+  const dir = traceRepo();
+  const run = (...args) => spawnSync(process.execPath, [bin, ...args], { cwd: dir, encoding: 'utf8' });
+  assert.strictEqual(run('trace', 'run', 'A-1', 'do the thing').status, 0);
+  assert.strictEqual(run('trace', 'queued', 'A-1', '--title', 'Fix login').status, 0);
+  assert.strictEqual(run('trace', 'started', 'A-1', '--step=plan').status, 0);
+  const badStep = run('trace', 'started', 'A-1', '--step', 'deploy');
+  assert.strictEqual(badStep.status, 2);
+  assert.ok(/✗ trace:/.test(badStep.stderr), badStep.stderr);
+  assert.strictEqual(run('trace').status, 2, 'no event is a usage error');
+  assert.ok(/queued/.test(run('trace', '--help').stdout), 'help lists the events');
+  const { readEvents } = require('../lib/trace.js');
+  const { buildState } = require('../extras/board/state.js');
+  assert.deepStrictEqual(readEvents(dir).map((e) => e.event), ['run', 'queued', 'started']);
+  assert.deepStrictEqual(readEvents(dir)[0].items, ['A-1', 'do the thing']);
+  const card = buildState(dir).cards[0];
+  assert.strictEqual(card.column, 'planning');
+  assert.strictEqual(card.title, 'Fix login');
+  const noInstall = run('board');
+  assert.notStrictEqual(noInstall.status, 0, 'board without --demo needs nova-spec installed');
+});
+
+test('the board is an extra: core never loads it unless asked', () => {
+  const lib = path.join(__dirname, '..', 'lib');
+  for (const f of fs.readdirSync(lib).filter((x) => x.endsWith('.js'))) {
+    const src = fs.readFileSync(path.join(lib, f), 'utf8');
+    const refs = src.split('\n').filter((l) => /require\([^)]*extras\//.test(l));
+    if (f === 'cli.js') assert.deepStrictEqual(refs.map((l) => l.trim()), ["await require('../extras/board/server.js').runBoard(process.argv.slice(3));"], 'only the board command loads it');
+    else assert.deepStrictEqual(refs, [], `${f} must not load extras/`);
+  }
+  const shipped = Object.keys(sync.collectPackageFiles(path.join(__dirname, '..')));
+  assert.ok(!shipped.some((f) => f.startsWith('extras/')), 'extras are never copied into a project');
+});
+
+test('the factory leaves a trail at every step', () => {
+  const cmd = fs.readFileSync(path.join(__dirname, '..', 'novaspec', 'commands', 'nova-factory.md'), 'utf8');
+  for (const call of ['trace run', 'trace queued', 'trace skipped', 'trace started', 'trace finished', 'trace parked', 'trace pr', 'trace merged', 'trace left-open', 'trace done']) {
+    assert.ok(cmd.includes(`npx nova-spec ${call}`), `nova-factory.md calls ${call}`);
+  }
+  assert.ok(/never stops a thread/.test(cmd), 'a trail failure never stops the run');
 });
 
 Promise.all(pending).then(() => {
