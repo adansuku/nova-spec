@@ -42,7 +42,7 @@ _bmad-output/
 
 # ─── 4. Personal / local-only ──────────────────────────────────────
 # Only in a dev's working tree; never commit them.
-# - .env  → API tokens (JIRA_API_TOKEN, etc.)
+# - .env  → personal environment (e.g. the token the GitHub MCP server reads)
 # - notes.md → personal scratch pad
 .env
 notes.md
@@ -70,7 +70,8 @@ notes.md
 # (leading slash anchors to repo root so `lib/templates/context/` is NOT ignored)
 /context/
 
-# Personal Jira / forge config (per dev)
+# Dogfooding config: test values for this repo, not part of the framework.
+# Consumer repos commit theirs (it holds no secrets: everything runs through MCP).
 novaspec/config.yml
 
 # Sync state, auto-regenerated
