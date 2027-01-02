@@ -706,6 +706,26 @@ test('sync migrates a token-based config and stops ignoring it', () => {
   assert.ok(!fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').includes('novaspec/config.yml'), 'shared');
 });
 
+// The diagrams of the docs are generated: the committed files match the generator
+test('docs diagrams are up to date with scripts/build-diagrams.js', () => {
+  const { buildDiagrams, OUT_DIR } = require('../scripts/build-diagrams.js');
+  const diagrams = buildDiagrams();
+  assert.deepStrictEqual(diagrams.map((d) => d.file).sort(), ['nova-factory.svg', 'nova-spec-flow.svg']);
+  for (const { file, svg } of diagrams) {
+    const committed = fs.readFileSync(path.join(OUT_DIR, file), 'utf8');
+    assert.strictEqual(committed, svg, `${file} is stale: run npm run docs:diagrams`);
+    assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"'), `${file} is a standalone SVG`);
+    assert.ok(svg.includes('<title>') && svg.includes('<desc>'), `${file} describes itself`);
+    assert.ok(!/https?:\/\/(?!www\.w3\.org)/.test(svg), `${file} loads nothing from the network`);
+  }
+  // Every step of the flow is on both drawings
+  for (const { file, svg } of diagrams) {
+    for (const step of ['/nova-start', '/nova-spec', '/nova-plan', '/nova-build', '/nova-review', '/nova-wrap']) {
+      assert.ok(svg.includes(`>${step}<`), `${file} shows ${step}`);
+    }
+  }
+});
+
 // `nova-spec migrate`: the upgrade of an old config, shown before it is done
 test('a migration is planned without writing, backed up before writing, and never prints a secret', () => {
   const { planMigration, diffLines, backupDir } = require('../lib/migrate-config.js');
