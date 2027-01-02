@@ -18,7 +18,8 @@ branch:
 forge:
   type: auto    # auto | github | gitlab | none  → picks nova-github / nova-gitlab
 
-ticket_system: jira    # jira | none  → jira uses nova-jira
+ticket_system: jira    # jira | linear | trello | github | gitlab | asana | clickup | monday | azure-devops | youtrack | none
+# jira uses nova-jira; every other tracker uses nova-tracker. List them: npx nova-spec mcp list
 
 # Agents = skills in novaspec/skills/<name>/ that only call their MCP server.
 # mcp_server must match a server name in .mcp.json (regenerate it with: npx nova-spec mcp).

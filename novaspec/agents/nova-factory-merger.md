@@ -12,7 +12,8 @@ You never merge it. A person does, after reading it.
 ## Input (in your prompt)
 
 Ticket id, worktree path, base branch, forge (`github` | `gitlab` | `none`), ticket
-system (`jira` | `none`).
+system (a tracker from `novaspec/config.yml`, or `none`) and its ticket agent (`nova-jira` for
+`jira`, `nova-tracker` for any other tracker).
 
 ## Preconditions
 
@@ -79,9 +80,9 @@ If the MCP server isn't available, return `needs-human` and say the branch is al
 
 ### 6. Move the ticket to Code Review
 
-Only with `ticket_system: jira`: `nova-jira` → **transition `<TICKET>` on_pr**. Don't
-move it to Done and don't add comments. If the transition fails, carry on and mention it
-in the result line.
+Only with a ticket agent: ticket agent → **transition `<TICKET>` on_pr**. Don't move it
+to Done and don't add comments. If the transition fails or its target doesn't match
+anything, carry on and mention it in the result line.
 
 ### 7. Terminate
 

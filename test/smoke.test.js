@@ -703,6 +703,46 @@ test('sync migrates a token-based config and stops ignoring it', () => {
   assert.ok(!fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').includes('novaspec/config.yml'), 'shared');
 });
 
+// The tracker catalog: one entry per tool, every one reachable through MCP
+test('every work tracker in the catalog resolves to an MCP server and a config block', () => {
+  const { TRACKERS, TRACKER_KEYS, isGenericTracker } = require('../lib/trackers.js');
+  const { normalizeConfig, renderConfig } = require('../lib/config.js');
+  const { buildMcpServers } = require('../lib/mcp.js');
+
+  assert.ok(TRACKER_KEYS.includes('jira') && TRACKER_KEYS.includes('trello') && TRACKER_KEYS.includes('linear'));
+  for (const key of TRACKER_KEYS) {
+    const tracker = TRACKERS[key];
+    const cfg = normalizeConfig({ ticket_system: key, agents: { 'nova-tracker': { host: 'https://acme.example/' } } });
+    const servers = buildMcpServers(cfg, null);
+    assert.strictEqual(Object.keys(servers).length, 1, `${key}: exactly one server`);
+    const [name, def] = Object.entries(servers)[0];
+    assert.strictEqual(def.type, 'http', `${key}: remote MCP server`);
+    assert.ok(/^https:\/\//.test(def.url), `${key}: https endpoint`);
+    assert.ok(fs.existsSync(path.join(__dirname, '..', 'novaspec', 'skills', tracker.agent, 'SKILL.md')), `${key}: agent ${tracker.agent} is shipped`);
+    // Only trackers that share nova-tracker get its block; Jira keeps nova-jira alone
+    assert.strictEqual('nova-tracker' in cfg.agents, isGenericTracker(key), `${key}: nova-tracker block`);
+    if (isGenericTracker(key)) assert.strictEqual(cfg.agents['nova-tracker'].mcp_server, name, `${key}: server name matches config`);
+    assert.deepStrictEqual(normalizeConfig(yaml.load(renderConfig(cfg))), cfg, `${key}: config round-trips`);
+  }
+
+  // A tracker in the forge shares the forge's server instead of adding a second one
+  const gh = buildMcpServers(normalizeConfig({ ticket_system: 'github' }), 'github');
+  assert.deepStrictEqual(Object.keys(gh), ['github']);
+  // A tracker that needs the team's site writes nothing until it has one
+  assert.deepStrictEqual(buildMcpServers(normalizeConfig({ ticket_system: 'youtrack' }), null), {});
+  assert.strictEqual(
+    buildMcpServers(normalizeConfig({ ticket_system: 'azure-devops', agents: { 'nova-tracker': { host: 'acme' } } }), null)['azure-devops'].url,
+    'https://mcp.dev.azure.com/acme'
+  );
+  // The team's own state names survive; the flow's commands know the agent
+  const custom = normalizeConfig({ ticket_system: 'trello', agents: { 'nova-tracker': { states: { in_progress: 'Doing' } } } });
+  assert.deepStrictEqual(custom.agents['nova-tracker'].states, { in_progress: 'Doing', on_pr: 'In Review' });
+  for (const rel of ['commands/nova-start.md', 'commands/nova-wrap.md', 'commands/nova-factory.md', 'agents/nova-factory-merger.md']) {
+    assert.ok(fs.readFileSync(path.join(__dirname, '..', 'novaspec', rel), 'utf8').includes('nova-tracker'), `${rel} uses nova-tracker`);
+  }
+  assert.ok(!('nova-tracker' in normalizeConfig({ ticket_system: 'none' }).agents), 'no block without a tracker');
+});
+
 // Every integration runs through an MCP server. Nothing nova-spec ships may call
 // a REST API, a forge CLI or read an API token; lines that forbid it are fine.
 test('shipped files reach Jira and the forges only through MCP', () => {

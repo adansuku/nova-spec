@@ -134,7 +134,7 @@ Edit any file under `novaspec/` directly. **There is no separate "custom" folder
    Conventional commits, custom prefixes, ticket-in-subject — whatever your team enforces.
 
 4. **Ticket system** → `novaspec/config.yml` → `ticket_system`
-   Set to `jira` for Atlassian Jira, or `none` to paste tickets manually. `none` skips ticket-key validation in `/nova-start`.
+   Set to `jira` for Atlassian Jira, to another tracker (`linear`, `trello`, `github`, `gitlab`, `asana`, `clickup`, `monday`, `azure-devops`, `youtrack` — list them with `npx nova-spec mcp list`), or `none` to paste tickets manually. `none` skips ticket-key validation in `/nova-start`.
 
 5. **Stack & conventions context** → `context/stack.md` and `context/conventions.md`
    Loaded at the start of every ticket so the agent knows your tech, your patterns, your "we don't do that here". The installer creates both files with comments explaining what to put in them.
