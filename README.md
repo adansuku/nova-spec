@@ -165,6 +165,8 @@ npx nova-spec sync
 
 It updates only the files you haven't edited locally and reports the rest.
 
+To change the configuration later — work tracker, base branch, the factory's threads and models — run `npx nova-spec config`: it asks, shows the change and rewrites `config.yml`, keeping a backup.
+
 Coming from an older version whose `config.yml` still holds API tokens? See what the upgrade changes before it happens:
 
 ```bash

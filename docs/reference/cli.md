@@ -73,6 +73,37 @@ Output is sectioned: `+ new`, `↻ updated`, `⚠ NOT updated`, `− removed`, `
 
 See [Architecture → Sync internals](../architecture/sync-internals.md).
 
+## `config`
+
+Change `novaspec/config.yml` without editing YAML by hand. Works on an existing config: the current values are the defaults.
+
+```bash
+npx nova-spec config
+```
+
+It asks what you want to change and only asks about that:
+
+| Section | Asks for |
+|---|---|
+| Work tracker | `ticket_system` and the tracker's site, team or project |
+| Base branch | `branch.base`: where work starts and where PRs / MRs go |
+| Forge | `forge.type`, and the GitLab URL |
+| `/nova-factory` | Threads at once, largest plan, fix rounds, worktree setup command, auto-merge |
+| Models | A model for each factory step: `default`, `nova-plan`, `nova-build`, `nova-review`, `nova-wrap` |
+
+Then it shows the change as a line diff, asks, saves the previous file to `~/.nova-spec-backups/`, writes the new one and adds any MCP server the new config needs to `.mcp.json`. Keys it didn't ask about keep their values; comments you added by hand are not kept, because the file is rendered again.
+
+For scripts, set keys directly:
+
+```bash
+npx nova-spec config --set branch.base=develop --set factory.auto_merge=true --yes
+npx nova-spec config --set models.nova-plan=opus --set models.nova-build=sonnet --yes
+```
+
+`--set` accepts `ticket_system`, `branch.base`, `forge.type`, `factory.*`, `models.*` and the site, host, project, server and state names under `agents.*`. A value that isn't valid for its key is an error and nothing is written. Without `--yes` and without a terminal it prints the change and applies nothing.
+
+Exits 1 if nova-spec isn't installed in the directory, `config.yml` has invalid YAML, a value is invalid, or it is run without a terminal and without `--set`.
+
 ## `migrate`
 
 Bring an older install's `novaspec/config.yml` up to date, showing every change first.
@@ -181,6 +212,7 @@ exit 1 and `✗ Path escapes the nova-spec package`.
 |---|---|
 | `init` | `lib/installer.js` |
 | `sync` | `lib/sync.js` |
+| `config` | `lib/configure.js` (`runConfigure`, `applyChanges`) |
 | `migrate` | `lib/cli.js` → `runMigrate` → `lib/migrate-config.js` (`planMigration`, `migrateConfig`) |
 | `mcp` | `lib/cli.js` → `runMcp` → `lib/mcp.js` |
 | `forge` | `lib/cli.js` → `runForge` → `lib/forge.js` |

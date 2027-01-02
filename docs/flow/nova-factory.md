@@ -102,8 +102,9 @@ changes. That's why the agents don't ask for confirmation at each write.
 
 ## Configuration
 
-None required. To change the defaults, add this to `novaspec/config.yml`
-([reference](../reference/config-yml.md#factory)):
+None required. To change the defaults, run `npx nova-spec config` — it asks for the
+threads, the models and the rest, and writes them for you — or add this to
+`novaspec/config.yml` yourself ([reference](../reference/config-yml.md#factory)):
 
 ```yaml
 factory:

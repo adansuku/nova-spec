@@ -147,6 +147,8 @@ Present when `ticket_system` is a tracker other than Jira. See [Work trackers](.
 
 ## `factory:` {#factory}
 
+You don't have to write this section by hand: [`npx nova-spec config`](cli.md#config) asks for each value and writes it, and `npx nova-spec config --set factory.max_tasks=5 --yes` sets one from a script.
+
 Optional. Only [`/nova-factory`](../flow/nova-factory.md) reads it; the interactive flow ignores it. The installer writes it as a commented block — uncomment it to change a default.
 
 | Key | Default | Effect |
