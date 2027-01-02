@@ -45,6 +45,8 @@ agents:
 factory:
   max_parallel: 3
   setup: ""
+  fix_rounds: 1
+  max_tasks: 8
 models:
   default: ""
   nova-plan: ""
@@ -138,6 +140,8 @@ Optional. Only [`/nova-factory`](../flow/nova-factory.md) reads it; the interact
 |---|---|---|
 | `factory.max_parallel` | `3` | Tickets in flight at once. Anything that isn't an integer ≥ 1 falls back to the default. |
 | `factory.setup` | `""` | Command run once inside each new worktree, before the first agent (e.g. `npm ci`). A fresh worktree has no gitignored files, so no installed dependencies. If it fails, the thread is parked. |
+| `factory.fix_rounds` | `1` | How many times the coder may fix a change the reviewer rejected, each followed by a new review. `0` parks the thread at the first rejection. Anything that isn't an integer ≥ 0 falls back to the default. |
+| `factory.max_tasks` | `8` | The biggest plan the factory takes. A ticket whose plan needs more tasks is parked for a person instead of being built. Anything that isn't an integer ≥ 1 falls back to the default. |
 
 ## `models:` {#models}
 

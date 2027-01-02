@@ -54,6 +54,9 @@ From `novaspec/config.yml`:
 - `ticket_system` and `forge.type` (`auto` → `npx nova-spec forge detect`).
 - `factory.max_parallel` — threads in flight at once. Default `3`.
 - `factory.setup` — command to run once in every new worktree (e.g. `npm ci`). Default: none.
+- `factory.fix_rounds` — how many times the coder may fix a failed review. Default `1`;
+  `0` parks the thread at the first `✗`.
+- `factory.max_tasks` — the biggest plan the factory takes. Default `8`.
 - `models` — the model of each step (see the table in step 4). A step with no value uses
   `models.default`; if that is empty too, the model of this session.
 
@@ -112,8 +115,8 @@ Each step is a **new subagent** with an isolated context:
 
 | # | Step | Instructions | Model key | Extra input | Moves on when |
 |---|---|---|---|---|---|
-| 1 | plan | `novaspec/agents/nova-factory-planner.md` | `models.nova-plan` | ticket text, classification | `RESULT: ok` |
-| 2 | code | `novaspec/agents/nova-factory-coder.md` | `models.nova-build` | mode `build` | `RESULT: ok` |
+| 1 | plan | `novaspec/agents/nova-factory-planner.md` | `models.nova-plan` | ticket text, classification, `Max tasks: <factory.max_tasks>` | `RESULT: ok` |
+| 2 | code | `novaspec/agents/nova-factory-coder.md` | `models.nova-build` | `Mode: build` | `RESULT: ok` |
 | 3 | review | `novaspec/agents/nova-review-agent.md` | `models.nova-review` | — | verdict `✓` |
 | 4 | merge request | `novaspec/agents/nova-factory-merger.md` | `models.nova-wrap` | forge, ticket system | `RESULT: ok` |
 
@@ -147,8 +150,11 @@ the next waiting ticket. Inside one thread, steps are strictly sequential.
 usual verdict line. Anything else — an error, no result line, a result you'd have to
 interpret — counts as `needs-human`.
 
-**One fix round.** If the review verdict is `✗`, launch the coder again with mode `fix`
-(it works from `review.md`), then the reviewer again. A second `✗` parks the thread.
+**Fix rounds.** If the review verdict is `✗` and the thread has used fewer than
+`factory.fix_rounds` rounds, launch the coder again with `Mode: fix` and `Round: <n>`
+(it works from `review.md`; the first round is 1), then the reviewer again. A `✗` with
+no round left parks the thread. Count the rounds per thread and never go past the limit,
+however close the review looks.
 
 **When the PR / MR is open**, the thread is done: remove its worktree with
 `git worktree remove .nova-factory/<TICKET>`. If git refuses because something is
