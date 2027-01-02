@@ -48,6 +48,7 @@ ticket ──► plan ──► code ──► review ──► merge request �
 | code | `nova-factory-coder` | `/nova-build` | the change, staged |
 | review | `nova-review-agent` | `/nova-review` (it is the same agent) | `review.md` |
 | merge request | `nova-factory-merger` | `/nova-wrap`, minus memory | commit, pushed branch, PR / MR |
+| merge *(only with `auto_merge`)* | `nova-factory-gate` | — | the PR / MR, merged into `branch.base` |
 
 Every agent starts with a clean context and only knows what the previous one wrote.
 The artifacts are the ones the interactive flow uses, in the same place
@@ -67,8 +68,9 @@ planned, a test can't be fixed, or the review still finds blockers after the fix
 it is allowed (one by default).
 `architecture` tickets never enter the factory. The other threads carry on.
 
-**The factory ends at the PR / MR.** No agent merges, deploys, releases or pushes to the
-base branch. A person reads every PR / MR and merges it.
+**The factory ends at the PR / MR.** No agent deploys, releases or pushes to the base
+branch, and by default no agent merges: a person reads every PR / MR and merges it.
+A team can opt in to [auto-merge](#auto-merge) into its integration branch.
 
 ## When a thread is parked
 
@@ -88,7 +90,7 @@ Two ways to continue:
 - **No memory writes.** `context/decisions/`, `context/services/` and `context/gotchas/`
   stay untouched. The merge-request agent lists what looks worth recording in the PR / MR
   body ("Memory to consider"); a person decides and writes it.
-- **No merge, no deploy.** See above.
+- **No merge, unless you turn on [auto-merge](#auto-merge). No deploy, ever.**
 - **No Jira beyond the flow.** It assigns the ticket and moves it to `in_progress` and
   then to `on_pr`, like `/nova-start` and `/nova-wrap`. No comments, no edits.
 
@@ -105,10 +107,11 @@ None required. To change the defaults, add this to `novaspec/config.yml`
 
 ```yaml
 factory:
-  max_parallel: 3      # tickets in flight at once
+  max_parallel: 3      # threads (tickets) in flight at once
   setup: "npm ci"      # run once in each new worktree
   fix_rounds: 1        # coder retries after a failed review; 0 = park at the first one
   max_tasks: 8         # a plan with more tasks than this goes to a person
+  auto_merge: false    # true = merge the PR / MR into branch.base once review and checks pass
 
 models:                # model per step — "" = the session's model
   default: ""
@@ -121,6 +124,50 @@ models:                # model per step — "" = the session's model
 `factory.setup` matters when the project needs installed dependencies to run its tests:
 a fresh worktree has none (`node_modules/` and other gitignored files don't come along).
 If your repo doesn't commit `novaspec/config.yml` yet, the factory copies it into each worktree.
+
+The branch every thread is cut from, and every PR / MR targets, is `branch.base` — the
+same key the interactive flow uses. Set it to your integration branch if you have one:
+
+```yaml
+branch:
+  base: "develop"
+```
+
+## Auto-merge {#auto-merge}
+
+Off by default. With it on, the factory doesn't stop at the open PR / MR: a fifth agent,
+the **merge gate**, merges it into `branch.base`.
+
+```yaml
+branch:
+  base: "develop"      # where the work lands
+
+factory:
+  auto_merge: true
+```
+
+The gate doesn't review the code again — the reviewer already did. It merges only when
+all of this holds, and otherwise leaves the PR / MR open for a person and says why:
+
+| Check | Why |
+|---|---|
+| The PR / MR is open, not a draft, from the ticket's branch into `branch.base` | It merges nothing else |
+| Its head is the commit the factory pushed | What gets merged is exactly what was reviewed |
+| The forge reports no conflicts | Agents don't rebase or resolve conflicts |
+| Every check / pipeline job finished and passed | A repository with no checks passes: the review step ran the tests |
+| The forge accepts the merge | Required approvals, protected branches and merge queues stay in force. The gate never approves and never uses an admin bypass |
+
+Good to know before turning it on:
+
+- **Nobody reads the code before it lands.** Point `branch.base` at an integration branch
+  (`develop`), not at the branch you deploy from, and keep a human step between the two.
+- **One merge at a time.** Threads that touched the same files can conflict once the first
+  one lands; those stay open.
+- **Memory is still yours.** The factory doesn't write `context/`. The final report lists
+  the "Memory to consider" of each merged ticket.
+- The ticket is left in `states.on_pr`; whatever moves it to Done when a PR / MR merges
+  (usually the tracker's own integration with the forge) keeps doing so.
+- It needs a forge: with `forge.type: none` there is nothing to merge.
 
 ## Tasks without a ticket
 

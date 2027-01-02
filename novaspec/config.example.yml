@@ -40,10 +40,11 @@ agents:
 # /nova-factory (optional) — several tickets at once, one git worktree per ticket.
 # Works without this block; uncomment it to change the defaults.
 # factory:
-#   max_parallel: 3    # tickets in flight at once
+#   max_parallel: 3    # threads (tickets) in flight at once
 #   setup: ""    # run once in each new worktree, e.g. "npm ci"
 #   fix_rounds: 1    # coder retries after a failed review; 0 = park at the first one
 #   max_tasks: 8    # a plan with more tasks than this goes to a person
+#   auto_merge: false    # true = merge the PR / MR into branch.base once review and checks pass
 # models:    # model per factory step: opus | sonnet | haiku — "" = the session's model
 #   default: ""    # steps without their own model
 #   nova-plan: ""    # planner

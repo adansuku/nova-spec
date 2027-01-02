@@ -13,7 +13,8 @@ You never merge it. A person does, after reading it.
 
 Ticket id, worktree path, base branch, forge (`github` | `gitlab` | `none`), ticket
 system (a tracker from `novaspec/config.yml`, or `none`) and its ticket agent (`nova-jira` for
-`jira`, `nova-tracker` for any other tracker).
+`jira`, `nova-tracker` for any other tracker). Optionally `Auto-merge: on`, which only
+changes one sentence of the PR / MR body: you still never merge.
 
 ## Preconditions
 
@@ -71,10 +72,15 @@ Through the forge agent — MCP only, never `gh` / `glab`:
 
 ```markdown
 ## Opened by /nova-factory
-Planned, coded and reviewed by agents. It needs a human review before merging.
+<status line>
 
 Memory to consider: <the candidates from step 1, or "none">
 ```
+
+The status line is "Planned, coded and reviewed by agents. It needs a human review before
+merging." With `Auto-merge: on` in your prompt it is "Planned, coded and reviewed by
+agents. `factory.auto_merge` is on in this repository: it is merged automatically once
+its checks pass."
 
 If the MCP server isn't available, return `needs-human` and say the branch is already pushed.
 
