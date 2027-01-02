@@ -91,10 +91,12 @@ TERM=$(npx nova-spec forge term)
 
 ### 5b. Move the ticket to Code Review
 
-Only if `ticket_system: jira`: `nova-jira` agent → **transition `<TICKET>` on_pr**
-(target in `agents.nova-jira.transitions.on_pr`). Optionally add the PR/MR link as a
-comment (**comment** operation, confirm first). Don't move it to Done: Jira's forge
-integration does that on merge.
+Only if `ticket_system` is not `none`. The ticket agent is `nova-jira` for `jira` and
+`nova-tracker` for any other tracker: ticket agent → **transition `<TICKET>` on_pr**
+(target in `agents.nova-jira.transitions.on_pr` or `agents.nova-tracker.states.on_pr`).
+Optionally add the PR/MR link as a comment (**comment** operation, confirm first). Don't
+move it to Done: that happens on merge, through the tracker's own forge integration or
+by hand.
 
 ### 6. Archive the spec
 

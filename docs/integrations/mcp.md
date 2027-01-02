@@ -9,10 +9,11 @@ nova-spec doesn't call any external API itself. Every integration runs through a
 | Agent | Activated by | MCP server (default name) | Endpoint | Auth |
 |---|---|---|---|---|
 | [`nova-jira`](jira.md) | `ticket_system: jira` | `atlassian` | `https://mcp.atlassian.com/v2/mcp` | OAuth via `/mcp` |
+| [`nova-tracker`](trackers.md) | `ticket_system:` any other tracker | the tracker's name | [see the list](trackers.md) | the tracker's own, via `/mcp` |
 | [`nova-github`](github.md) | `forge.type: github` (or `auto` + GitHub remote) | `github` | `https://api.githubcopilot.com/mcp/` | `GITHUB_PERSONAL_ACCESS_TOKEN` from your env |
 | [`nova-gitlab`](gitlab.md) | `forge.type: gitlab` (or `auto` + GitLab remote) | `gitlab` | `<host>/api/v4/mcp` | OAuth via `/mcp` |
 
-All three are HTTP servers. None of them stores a secret on disk: no tokens in `novaspec/config.yml`, none in `.mcp.json`, no `.env` loading.
+All of them are HTTP servers. None of them stores a secret on disk: no tokens in `novaspec/config.yml`, none in `.mcp.json`, no `.env` loading.
 
 ## Hard rules every agent follows
 

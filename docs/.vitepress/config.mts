@@ -71,6 +71,7 @@ export default defineConfig({
         collapsed: true,
         items: [
           { text: 'MCP agents (overview)', link: '/integrations/mcp' },
+          { text: 'Work trackers (list)', link: '/integrations/trackers' },
           { text: 'Jira (nova-jira)', link: '/integrations/jira' },
           { text: 'GitHub (nova-github)', link: '/integrations/github' },
           { text: 'GitLab (nova-gitlab)', link: '/integrations/gitlab' },

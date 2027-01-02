@@ -39,7 +39,7 @@ nova-spec ticket: a person continues it with the usual commands.
 
 By launching `/nova-factory` the user approved, **for the listed tickets only**: creating
 the worktree and the branch, committing on that branch, pushing it, opening its PR / MR
-against `branch.base`, and in Jira assigning the ticket and the `in_progress` and `on_pr`
+against `branch.base`, and in the work tracker assigning the ticket and the `in_progress` and `on_pr`
 transitions. Nothing else: no merge, no comments, no ticket edits, no memory writes.
 
 ## Steps
@@ -71,8 +71,14 @@ usage (`/nova-factory <TICKET> [<TICKET> ...]`) and stop.
   ticket with the `nova-jira` agent → **get `<TICKET>`**. A ticket that doesn't exist is
   left out of the run and reported; the rest continue. If the MCP server itself is
   unavailable, stop the whole run and tell the user to run `npx nova-spec mcp` and `/mcp`.
+- **Any other tracker** (`linear`, `trello`, `github`, …) — no format check. Fetch each
+  ticket with the `nova-tracker` agent → **get `<TICKET>`** and use the `key` it returns
+  as `<TICKET>` from here on. Missing tickets and an unavailable server are handled as
+  with Jira.
 - **`ticket_system: none`** — ask the user to paste title, description and acceptance
   criteria of every ticket now, in one go. Don't start until you have all of them.
+
+The agent that applies (`nova-jira` or `nova-tracker`) is **the ticket agent** below.
 
 Never make up ticket content.
 
@@ -102,8 +108,8 @@ git worktree add .nova-factory/<TICKET> -b <branch> origin/<base>
   worktree doesn't have it: copy it there when it's missing
   (`cp novaspec/config.yml .nova-factory/<TICKET>/novaspec/config.yml`).
 - If `factory.setup` is set, run it inside the worktree. If it fails, park the thread.
-- `ticket_system: jira` → `nova-jira` → **assign `<TICKET>` me** and
-  **transition `<TICKET>` in_progress**.
+- With a ticket agent → **assign `<TICKET>` me** and **transition `<TICKET>` in_progress**.
+  A state that doesn't match is skipped and reported: nobody is there to choose another.
 
 **Resume.** If `.nova-factory/<TICKET>/` already exists, don't recreate it. Infer where the
 thread stopped from its artifacts, with the same table `/nova-status` uses, and continue
@@ -118,7 +124,7 @@ Each step is a **new subagent** with an isolated context:
 | 1 | plan | `novaspec/agents/nova-factory-planner.md` | `models.nova-plan` | ticket text, classification, `Max tasks: <factory.max_tasks>` | `RESULT: ok` |
 | 2 | code | `novaspec/agents/nova-factory-coder.md` | `models.nova-build` | `Mode: build` | `RESULT: ok` |
 | 3 | review | `novaspec/agents/nova-review-agent.md` | `models.nova-review` | — | verdict `✓` |
-| 4 | merge request | `novaspec/agents/nova-factory-merger.md` | `models.nova-wrap` | forge, ticket system | `RESULT: ok` |
+| 4 | merge request | `novaspec/agents/nova-factory-merger.md` | `models.nova-wrap` | forge, ticket system, ticket agent | `RESULT: ok` |
 
 Launch every agent with this prompt, filled in:
 
@@ -165,7 +171,7 @@ uncommitted there, leave it and report it. Never delete the branch.
 - Leave the worktree, the branch and every artifact exactly as they are. No cleanup, no revert.
 - Write `.nova-factory/<TICKET>.parked.md`: the step it stopped at, the agent's reason or
   open questions verbatim, and the date.
-- Leave Jira alone.
+- Leave the ticket in the tracker alone.
 - Keep the other threads running.
 
 ### 6. Final report

@@ -25,7 +25,7 @@ branch:
 forge:
   type: auto    # auto | github | gitlab | none  → picks nova-github / nova-gitlab
 
-ticket_system: jira    # jira | none  → jira uses nova-jira
+ticket_system: jira    # jira | linear | trello | github | gitlab | asana | clickup | monday | azure-devops | youtrack | none
 
 agents:
   nova-jira:
@@ -84,11 +84,12 @@ See [Integrations → Forge](../integrations/forge.md).
 
 ## `ticket_system`
 
-Switch between Jira fetch and free-form paste in `/nova-start`.
+Where `/nova-start` reads the ticket from.
 
 | Value | Behavior |
 |---|---|
 | `jira` | `/nova-start <KEY>` validates regex `[A-Z][A-Z0-9]+-[0-9]+`, fetches the ticket through `nova-jira`, assigns it, and moves it to `in_progress`. `/nova-wrap` moves it to `on_pr`. |
+| `linear`, `trello`, `github`, `gitlab`, `asana`, `clickup`, `monday`, `azure-devops`, `youtrack` | No format check. `/nova-start <id>` fetches the ticket through `nova-tracker`, assigns it and moves it to `states.in_progress`. `/nova-wrap` moves it to `states.on_pr`. See [Work trackers](../integrations/trackers.md). |
 | `none` | No format check, no MCP call. `/nova-start` asks you to paste content. |
 
 A missing key behaves like `none`. (When migrating a legacy config that had a `jira:` block, `sync` sets it to `jira`.)
@@ -131,6 +132,18 @@ See [Integrations → GitHub](../integrations/github.md).
 | `host` | `https://gitlab.com` | GitLab base URL (no trailing slash). The MCP server is `<host>/api/v4/mcp`. |
 
 See [Integrations → GitLab](../integrations/gitlab.md).
+
+### `agents.nova-tracker`
+
+Present when `ticket_system` is a tracker other than Jira. See [Work trackers](../integrations/trackers.md).
+
+| Key | Default | Notes |
+|---|---|---|
+| `mcp_server` | the tracker's name (`linear`, `trello`, …) | Server name in `.mcp.json`. For `github` and `gitlab` it is the forge agent's server and is not a separate setting. |
+| `host` | `""` | Only `azure-devops` (organization name) and `youtrack` (site URL). Without it `npx nova-spec mcp` can't build the server URL. |
+| `project` | `""` | Team, board or project the agent stays inside. Optional. |
+| `states.in_progress` | `In Progress` | Where `/nova-start` moves the ticket. |
+| `states.on_pr` | `In Review` | Where `/nova-wrap` moves it when the PR / MR is opened. |
 
 ## `factory:` {#factory}
 

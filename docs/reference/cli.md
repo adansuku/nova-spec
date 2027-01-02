@@ -88,10 +88,19 @@ Adds one MCP server per active agent:
 | `nova-jira` | `ticket_system: jira` | `atlassian` → `https://mcp.atlassian.com/v2/mcp` |
 | `nova-github` | forge resolves to `github` | `github` → `https://api.githubcopilot.com/mcp/` (header reads `${GITHUB_PERSONAL_ACCESS_TOKEN}`) |
 | `nova-gitlab` | forge resolves to `gitlab` | `gitlab` → `<agents.nova-gitlab.host>/api/v4/mcp` |
+| `nova-tracker` | `ticket_system` is another tracker (`linear`, `trello`, …) | the tracker's own server — see `mcp list` below |
 
 Server names come from `agents.<name>.mcp_server`. The file is merged: servers that already exist are reported as `= <name> already in .mcp.json (left untouched)`, new ones as `+ <name> added`. Run it after changing `ticket_system`, `forge.type` or the GitLab host, then `/mcp` in Claude Code to authenticate.
 
-Exits 1 if `config.yml` is missing, has invalid YAML, or `.mcp.json` isn't valid JSON. Prints "Nothing to write" when no agent is active.
+Exits 1 if `config.yml` is missing, has invalid YAML, or `.mcp.json` isn't valid JSON. Prints "Nothing to write" when no agent is active, or when the tracker needs a site in `agents.nova-tracker.host` and has none.
+
+### `mcp list`
+
+```bash
+npx nova-spec mcp list
+```
+
+Prints every work tracker nova-spec can read tickets from, the agent that handles it and its MCP endpoint, with an arrow on the one your `config.yml` uses. It changes nothing. See [Work trackers](../integrations/trackers.md).
 
 See [Integrations → MCP agents](../integrations/mcp.md).
 

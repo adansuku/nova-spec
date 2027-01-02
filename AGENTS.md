@@ -53,6 +53,7 @@ calls its MCP server's tools):
 | Agent | Selected by | MCP server (`.mcp.json`) |
 |---|---|---|
 | `nova-jira` | `ticket_system: jira` | Atlassian — `https://mcp.atlassian.com/v2/mcp` (OAuth) |
+| `nova-tracker` | `ticket_system:` any other tracker (`linear`, `trello`, `github`, `gitlab`, `asana`, `clickup`, `monday`, `azure-devops`, `youtrack`) | that tool's own server — list them with `npx nova-spec mcp list` |
 | `nova-github` | `forge.type: github` / detected | GitHub — `https://api.githubcopilot.com/mcp/` (`GITHUB_PERSONAL_ACCESS_TOKEN` env) |
 | `nova-gitlab` | `forge.type: gitlab` / detected | GitLab — `<host>/api/v4/mcp` (OAuth) |
 

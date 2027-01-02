@@ -20,7 +20,11 @@ Don't implement anything. Don't propose a spec. Just orchestrate.
 
 Read `novaspec/config.yml` → `ticket_system`. It's one of:
 - `jira` — fetch the ticket via the `nova-jira` agent (Atlassian MCP)
+- `linear`, `trello`, `github`, `gitlab`, `asana`, `clickup`, `monday`, `azure-devops`,
+  `youtrack` — fetch it via the `nova-tracker` agent (that tool's MCP server)
 - `none` (or missing key) — no tracker; user pastes content
+
+The agent that applies is **the ticket agent** in the rest of this command.
 
 #### If `ticket_system: jira`
 
@@ -36,6 +40,19 @@ named in `agents.nova-jira.mcp_server`. Outcomes:
 - **MCP server unavailable or not authenticated** — tell the user to run
   `npx nova-spec mcp` and `/mcp`, then fall back to manual paste:
   > "Couldn't reach Jira through MCP. Paste the ticket title, description, AC, and relevant comments and I'll continue."
+
+#### If `ticket_system` is another tracker
+
+`$ARGUMENTS` is whatever identifies the ticket there: an id, a number or a URL. Don't
+check its format.
+
+Invoke the `nova-tracker` skill → operation **get `<TICKET>`**. It only uses the MCP server
+named in `agents.nova-tracker.mcp_server`. It returns a `key` that is safe in a branch and
+a folder name: **use that key as `<TICKET>` from here on**. Outcomes:
+
+- **Not found / no access** — tell the user the tracker can't find it and stop.
+- **MCP server unavailable or not authenticated** — tell the user to run
+  `npx nova-spec mcp` and `/mcp`, then fall back to manual paste, as with Jira.
 
 #### If `ticket_system: none` (or missing)
 
@@ -58,16 +75,17 @@ Don't make up ticket content.
 If you're torn between two, pick the more conservative one.
 State your classification with brief reasoning.
 
-### 2b. Assign and start the ticket in Jira
+### 2b. Assign and start the ticket in the tracker
 
-Only if `ticket_system: jira`:
+Only if there is a ticket agent (`ticket_system` is not `none`):
 
-Through the `nova-jira` agent (MCP only):
+Through the ticket agent (MCP only):
 
 - If the ticket is unassigned → operation **assign `<TICKET>` me**.
 - If it isn't already in progress → operation **transition `<TICKET>` in_progress**.
-  The target comes from `agents.nova-jira.transitions.in_progress` (name or id). If it
-  doesn't match any available transition, the agent asks and persists the answer.
+  The target comes from `agents.nova-jira.transitions.in_progress` (name or id) or from
+  `agents.nova-tracker.states.in_progress` (name). If it doesn't match anything the
+  ticket can move to, the agent asks and persists the answer.
 
 Skip silently if the ticket is already assigned and already in progress.
 

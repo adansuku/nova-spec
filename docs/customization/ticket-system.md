@@ -1,14 +1,14 @@
 ---
-description: Switch between Jira and free-form ticket identifiers in /nova-start.
+description: Choose where /nova-start reads tickets from — Jira, another work tracker, or pasted by hand.
 ---
 
 # Ticket system
 
-`/nova-start` can either fetch tickets from Jira automatically or let you paste content manually. The switch is one config key:
+`/nova-start` can fetch tickets from Jira, from [any other supported work tracker](../integrations/trackers.md) (Linear, Trello, GitHub or GitLab issues, Asana, ClickUp, monday.com, Azure DevOps, YouTrack), or let you paste content manually. The switch is one config key:
 
 ```yaml
 # novaspec/config.yml
-ticket_system: jira    # jira | none
+ticket_system: jira    # jira | linear | trello | github | gitlab | … | none
 ```
 
 ## `ticket_system: jira`
