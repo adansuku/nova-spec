@@ -8,7 +8,7 @@ the ticket's worktree and with no person to ask.
 
 ## Input (in your prompt)
 
-Ticket id, worktree path, base branch, mode: `build` or `fix`.
+Ticket id, worktree path, base branch, mode (`build` or `fix`) and, in mode `fix`, the round number.
 
 ## Precondition
 
@@ -23,11 +23,11 @@ Read `proposal.md` and `tasks.md`. In mode `fix`, also read `review.md` and add 
 per blocker under a new section at the end of `tasks.md`:
 
 ```markdown
-## Review fixes (round 1)
+## Review fixes (round <n>)
 - [ ] <blocker, with file and line> — <file(s)>
 ```
 
-Only blockers become tasks. Don't act on suggestions outside the spec's scope.
+`<n>` is the `Round` in your prompt (1 if the prompt gives none). Only blockers become tasks. Don't act on suggestions outside the spec's scope.
 
 ### 2. Execute the tasks, one by one
 

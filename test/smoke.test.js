@@ -591,6 +591,14 @@ test('nova-factory command and its agents are shipped and consistent', () => {
   for (const key of command.match(/models\.(nova-[a-z]+)/g).map((m) => m.slice('models.'.length))) {
     assert.ok(MODEL_KEYS.includes(key), `models.${key} is a known key`);
   }
+  // Same for factory: keys, and the agents take the limits the orchestrator passes.
+  const { FACTORY_DEFAULTS } = require('../lib/config.js');
+  for (const key of command.match(/factory\.([a-z_]+)/g).map((m) => m.slice('factory.'.length))) {
+    assert.ok(key in FACTORY_DEFAULTS, `factory.${key} is a known key`);
+  }
+  const read = (rel) => fs.readFileSync(path.join(PACKAGE_ROOT, rel), 'utf8');
+  assert.ok(read('novaspec/agents/nova-factory-planner.md').includes('Max tasks'), 'planner reads Max tasks');
+  assert.ok(read('novaspec/agents/nova-factory-coder.md').includes('`Round`'), 'coder reads Round');
 });
 
 // The factory is optional: a config without it stays without it, and still parses
@@ -606,20 +614,26 @@ test('factory/models config is optional, validated and survives render', () => {
   assert.deepStrictEqual(normalizeConfig(plainParsed), plain, 'round-trip without the sections');
 
   // Defaults when the section is missing or wrong
-  assert.deepStrictEqual(normalizeFactory(undefined), { max_parallel: 3, setup: '' });
+  assert.deepStrictEqual(normalizeFactory(undefined), { max_parallel: 3, setup: '', fix_rounds: 1, max_tasks: 8 });
   assert.strictEqual(normalizeFactory({ max_parallel: 0 }).max_parallel, 3);
   assert.strictEqual(normalizeFactory({ max_parallel: 'many' }).max_parallel, 3);
   assert.strictEqual(normalizeFactory({ max_parallel: '5' }).max_parallel, 5);
+  assert.strictEqual(normalizeFactory({ fix_rounds: 0 }).fix_rounds, 0, '0 is a real value: no fix round');
+  assert.strictEqual(normalizeFactory({ fix_rounds: null }).fix_rounds, 1, 'an empty key is the default, not 0');
+  assert.strictEqual(normalizeFactory({ fix_rounds: -1 }).fix_rounds, 1);
+  assert.strictEqual(normalizeFactory({ fix_rounds: '3' }).fix_rounds, 3);
+  assert.strictEqual(normalizeFactory({ max_tasks: 0 }).max_tasks, 8);
+  assert.strictEqual(normalizeFactory({ max_tasks: 12 }).max_tasks, 12);
   assert.strictEqual(normalizeModels({ 'nova-plan': ' opus ', default: 7 })['nova-plan'], 'opus');
   assert.strictEqual(normalizeModels({ default: 7 }).default, '', 'non-string model is ignored');
 
   // A team that uses it keeps its values through render → parse → normalize
   const used = normalizeConfig({
-    factory: { max_parallel: 5, setup: 'npm ci' },
+    factory: { max_parallel: 5, setup: 'npm ci', fix_rounds: 2, max_tasks: 5 },
     models: { 'nova-plan': 'opus', 'nova-build': 'sonnet', 'nova-spec': 'opus' },
   });
   const usedParsed = yaml.load(renderConfig(used));
-  assert.deepStrictEqual(usedParsed.factory, { max_parallel: 5, setup: 'npm ci' });
+  assert.deepStrictEqual(usedParsed.factory, { max_parallel: 5, setup: 'npm ci', fix_rounds: 2, max_tasks: 5 });
   assert.strictEqual(usedParsed.models['nova-build'], 'sonnet');
   assert.strictEqual(usedParsed.models['nova-spec'], 'opus', 'keys the factory does not read are kept');
   assert.deepStrictEqual(normalizeConfig(usedParsed), used, 'round-trip with the sections');

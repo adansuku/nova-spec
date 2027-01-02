@@ -48,7 +48,8 @@ there while the factory runs.
 **Doubt stops the thread.** An agent that isn't sure doesn't guess — it returns
 `needs-human` and the thread is parked. That happens when the ticket leaves a decision
 open, contradicts a live decision, needs an architectural one, turns out bigger than
-planned, a test can't be fixed, or the review still finds blockers after one fix round.
+planned, a test can't be fixed, or the review still finds blockers after the fix rounds
+it is allowed (one by default).
 `architecture` tickets never enter the factory. The other threads carry on.
 
 **The factory ends at the PR / MR.** No agent merges, deploys, releases or pushes to the
@@ -91,6 +92,8 @@ None required. To change the defaults, add this to `novaspec/config.yml`
 factory:
   max_parallel: 3      # tickets in flight at once
   setup: "npm ci"      # run once in each new worktree
+  fix_rounds: 1        # coder retries after a failed review; 0 = park at the first one
+  max_tasks: 8         # a plan with more tasks than this goes to a person
 
 models:                # model per step — "" = the session's model
   default: ""

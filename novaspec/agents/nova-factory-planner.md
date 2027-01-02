@@ -12,7 +12,8 @@ decide it — you hand the ticket to a person.
 
 ## Input (in your prompt)
 
-Ticket id, ticket text, classification (`quick-fix` or `feature`), worktree path, base branch.
+Ticket id, ticket text, classification (`quick-fix` or `feature`), worktree path, base
+branch, max tasks.
 
 ## Steps
 
@@ -41,8 +42,8 @@ Stop and return `needs-human` when any of these is true:
 - a dimension is open;
 - the ticket contradicts a live decision, or needs a new one (a real alternative with a
   trade-off);
-- it is bigger than a factory ticket: more than ~8 tasks, or it changes the public
-  interface of several services;
+- it is bigger than a factory ticket: more tasks than `Max tasks` in your prompt (8 if
+  the prompt gives none), or it changes the public interface of several services;
 - you can't find the code the ticket talks about.
 
 In that case write nothing to disk. List the open questions before the result line, each
