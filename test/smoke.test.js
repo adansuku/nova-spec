@@ -28,15 +28,24 @@ const yaml = require('js-yaml');
 let pass = 0;
 let fail = 0;
 
+const pending = []; // async tests, awaited before the summary
+
 function test(name, fn) {
-  try {
-    fn();
+  const passed = () => {
     console.log(`  ✓ ${name}`);
     pass++;
-  } catch (err) {
+  };
+  const failed = (err) => {
     console.error(`  ✗ ${name}`);
     console.error(`    ${err.stack || err.message}`);
     fail++;
+  };
+  try {
+    const result = fn();
+    if (result && typeof result.then === 'function') pending.push(result.then(passed, failed));
+    else passed();
+  } catch (err) {
+    failed(err);
   }
 }
 
@@ -294,8 +303,9 @@ test('sync without manifest preserves user edits (conservative mode)', async () 
   const editedPath = path.join(dir, 'novaspec', 'templates', 'pr-body.md');
   fs.writeFileSync(editedPath, '# CUSTOM CONTENT — should survive sync without manifest\n');
 
-  // No manifest exists
+  // No manifest exists (a dogfooding checkout of this repo may carry one: drop the copy)
   const manifestPath = path.join(dir, 'novaspec', '.nova-manifest.json');
+  fs.rmSync(manifestPath, { force: true });
   assert.ok(!fs.existsSync(manifestPath), 'precondition: no manifest');
 
   await sync.sync(dir);
@@ -648,6 +658,101 @@ test('factory/models config is optional, validated and survives render', () => {
   assert.strictEqual(usedParsed.models['nova-build'], 'sonnet');
   assert.strictEqual(usedParsed.models['nova-spec'], 'opus', 'keys the factory does not read are kept');
   assert.deepStrictEqual(normalizeConfig(usedParsed), used, 'round-trip with the sections');
+});
+
+// `nova-spec config`: change the config without editing YAML
+test('nova-spec config applies valid changes, refuses invalid ones and keeps what it does not touch', async () => {
+  const { applyChanges, parseSets, askSections } = require('../lib/configure.js');
+  const { normalizeConfig } = require('../lib/config.js');
+  const current = normalizeConfig({
+    ticket_system: 'jira',
+    agents: { 'nova-jira': { site: 'acme.atlassian.net', project: 'ACME', transitions: { in_progress: 'Doing' } } },
+  });
+
+  const next = applyChanges(current, parseSets([
+    'branch.base=develop', 'factory.auto_merge=true', 'factory.max_threads=5', 'models.nova-plan=opus',
+  ]));
+  assert.strictEqual(next.branch.base, 'develop');
+  assert.deepStrictEqual(next.factory, { max_parallel: 5, setup: '', fix_rounds: 1, max_tasks: 8, auto_merge: true });
+  assert.strictEqual(next.models['nova-plan'], 'opus');
+  assert.strictEqual(next.agents['nova-jira'].transitions.in_progress, 'Doing', 'untouched keys survive');
+  assert.ok(!('factory' in current), 'the input is not modified');
+
+  // Switching tracker starts the generic agent from that tracker's defaults
+  const linear = applyChanges(current, parseSets(['ticket_system=linear']));
+  assert.strictEqual(linear.agents['nova-tracker'].mcp_server, 'linear');
+  const trello = applyChanges(linear, parseSets(['ticket_system=trello']));
+  assert.strictEqual(trello.agents['nova-tracker'].mcp_server, 'trello');
+
+  // Nothing is silently turned into a default, and secrets can't be set from here
+  for (const bad of ['factory.max_tasks=lots', 'factory.fix_rounds=-1', 'forge.type=bitbucket', 'ticket_system=foo',
+    'factory.auto_merge=yes', 'branch.base=']) {
+    assert.throws(() => applyChanges(current, parseSets([bad])), /not a valid value|needs a branch name/, bad);
+  }
+  for (const bad of ['jira.token=x', 'agents.nova-jira.token=x', 'nonsense', 'factory.unknown=1']) {
+    assert.throws(() => parseSets([bad]), /can't be set|key=value/, bad);
+  }
+
+  // The wizard: answers come from a stand-in for the prompts; defaults are the current values
+  const seen = [];
+  const answers = { 'Threads at once': '4', 'automatically': true, 'Model for nova-build': 'sonnet' };
+  const pick = (options) => {
+    seen.push(options.message);
+    const hit = Object.keys(answers).find((k) => options.message.includes(k));
+    return Promise.resolve(hit ? answers[hit] : options.default);
+  };
+  const changes = await askSections(current, ['models', 'factory'], { select: pick, input: pick, confirm: pick });
+  const wizard = applyChanges(current, changes);
+  assert.deepStrictEqual(wizard.factory, { max_parallel: 4, setup: '', fix_rounds: 1, max_tasks: 8, auto_merge: true });
+  assert.strictEqual(wizard.models['nova-build'], 'sonnet');
+  assert.strictEqual(wizard.models['nova-plan'], '', 'Enter keeps the current value');
+  assert.ok(seen.findIndex((m) => m.includes('Threads')) < seen.findIndex((m) => m.includes('Model for')), 'factory before models');
+  assert.ok(seen.some((m) => m.includes('"main"')), 'the auto-merge question names the base branch');
+});
+
+test('nova-spec config --set writes the file, backs the old one up and adds the MCP server', () => {
+  const { execFileSync } = require('child_process');
+  const { normalizeConfig, renderConfig } = require('../lib/config.js');
+  const { backupDir } = require('../lib/migrate-config.js');
+  const bin = path.join(__dirname, '..', 'bin', 'nova-spec.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-config-cli-'));
+  fs.mkdirSync(path.join(dir, 'novaspec'));
+  const cfg = path.join(dir, 'novaspec', 'config.yml');
+  const old = renderConfig(normalizeConfig({ ticket_system: 'none' }));
+  fs.writeFileSync(cfg, old);
+  const run = (...args) => {
+    try {
+      return { code: 0, out: execFileSync(process.execPath, [bin, 'config', ...args], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) };
+    } catch (err) {
+      return { code: err.status, out: String(err.stdout) + String(err.stderr) };
+    }
+  };
+
+  // Without --yes and without a terminal: shows the change, writes nothing
+  const shown = run('--set', 'branch.base=develop');
+  assert.ok(shown.out.includes('+   base: "develop"') && shown.out.includes('Not applied'));
+  assert.strictEqual(fs.readFileSync(cfg, 'utf8'), old);
+  // Without --set it needs a terminal
+  assert.strictEqual(run().code, 1);
+  // An invalid value fails and writes nothing
+  assert.strictEqual(run('--set', 'factory.max_tasks=lots', '--yes').code, 1);
+  assert.strictEqual(fs.readFileSync(cfg, 'utf8'), old);
+
+  const before = fs.readdirSync(backupDir()).length;
+  const done = run('--set', 'branch.base=develop', '--set', 'ticket_system=linear', '--set=factory.auto_merge=true', '--yes');
+  assert.strictEqual(done.code, 0, done.out);
+  assert.ok(done.out.includes('auto_merge') && done.out.includes('without a person reading the code'), 'warns about auto-merge');
+  const written = yaml.load(fs.readFileSync(cfg, 'utf8'));
+  assert.strictEqual(written.branch.base, 'develop');
+  assert.strictEqual(written.factory.auto_merge, true);
+  assert.ok(JSON.parse(fs.readFileSync(path.join(dir, '.mcp.json'), 'utf8')).mcpServers.linear);
+
+  // Two rewrites in the same second keep two backups
+  run('--set', 'factory.fix_rounds=2', '--yes');
+  run('--set', 'factory.fix_rounds=3', '--yes');
+  assert.strictEqual(fs.readdirSync(backupDir()).length, before + 3, 'one backup per rewrite, none overwritten');
+  assert.ok(run('--set', 'factory.fix_rounds=3', '--yes').out.includes('Nothing to change'));
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 // Auto-merge is opt-in and the agent that merges can't talk itself past the forge
@@ -1006,5 +1111,7 @@ test('isSameDir recognises the same directory under different spellings', () => 
   assert.strictEqual(sync.isSameDir(dir, path.join(dir, 'missing')), false, 'missing path is never "same"');
 });
 
-console.log(`\n${pass} passed, ${fail} failed\n`);
-process.exit(fail > 0 ? 1 : 0);
+Promise.all(pending).then(() => {
+  console.log(`\n${pass} passed, ${fail} failed\n`);
+  process.exit(fail > 0 ? 1 : 0);
+});
