@@ -1,5 +1,5 @@
 ---
-description: Run several tickets at once — one worktree per ticket; one agent plans, one codes, one reviews, one opens the PR/MR
+description: Run several tickets at once — one worktree per ticket; one agent plans, one codes, one reviews, one opens the PR/MR (and merges it only if factory.auto_merge is on)
 argument-hint: <TICKET-ID | "what to do"> [; <TICKET-ID | "what to do"> ...]
 ---
 
@@ -28,8 +28,10 @@ nova-spec ticket: a person continues it with the usual commands.
 1. **Doubt stops the thread.** An agent that isn't sure returns `needs-human`. You never
    answer for a person, never relax a verdict and never re-run a step to make a doubt go
    away. The thread is parked with everything it produced; the other threads carry on.
-2. **The factory ends at the PR / MR.** No agent merges, deploys, releases or touches the
-   base branch. A person reviews and merges.
+2. **The factory ends at the PR / MR.** No agent deploys, releases or pushes to the base
+   branch, and by default no agent merges: a person reviews and merges. The one exception
+   is a team that set `factory.auto_merge: true`: then a PR / MR that passed review and
+   its checks is merged into `branch.base` through the forge (step 4, *Auto-merge*).
 
 ## Guardrail
 
@@ -41,6 +43,9 @@ By launching `/nova-factory` the user approved, **for the listed tickets only**:
 the worktree and the branch, committing on that branch, pushing it, opening its PR / MR
 against `branch.base`, and in the work tracker assigning the ticket and the `in_progress` and `on_pr`
 transitions. Nothing else: no merge, no comments, no ticket edits, no memory writes.
+
+With `factory.auto_merge: true` in `novaspec/config.yml`, it also authorises merging those
+PRs / MRs into `branch.base`, each one only after the merge gate's checks hold.
 
 ## Steps
 
@@ -57,6 +62,8 @@ From `novaspec/config.yml`:
 - `factory.fix_rounds` — how many times the coder may fix a failed review. Default `1`;
   `0` parks the thread at the first `✗`.
 - `factory.max_tasks` — the biggest plan the factory takes. Default `8`.
+- `factory.auto_merge` — `true` merges each PR / MR into `branch.base` once it is open
+  and its checks pass. Default `false`: a person merges. Anything other than `true` is `false`.
 - `models` — the model of each step (see the table in step 4). A step with no value uses
   `models.default`; if that is empty too, the model of this session.
 
@@ -142,7 +149,7 @@ Each step is a **new subagent** with an isolated context:
 | 1 | plan | `novaspec/agents/nova-factory-planner.md` | `models.nova-plan` | ticket text, classification, `Max tasks: <factory.max_tasks>` | `RESULT: ok` |
 | 2 | code | `novaspec/agents/nova-factory-coder.md` | `models.nova-build` | `Mode: build` | `RESULT: ok` |
 | 3 | review | `novaspec/agents/nova-review-agent.md` | `models.nova-review` | — | verdict `✓` |
-| 4 | merge request | `novaspec/agents/nova-factory-merger.md` | `models.nova-wrap` | forge, ticket system, ticket agent | `RESULT: ok` |
+| 4 | merge request | `novaspec/agents/nova-factory-merger.md` | `models.nova-wrap` | forge, ticket system, ticket agent, `Auto-merge: on` if `factory.auto_merge` | `RESULT: ok` |
 
 Launch every agent with this prompt, filled in:
 
@@ -180,9 +187,30 @@ interpret — counts as `needs-human`.
 no round left parks the thread. Count the rounds per thread and never go past the limit,
 however close the review looks.
 
-**When the PR / MR is open**, the thread is done: remove its worktree with
+**When the PR / MR is open**, note the commit that was pushed
+(`git -C .nova-factory/<TICKET> rev-parse HEAD`) and remove the worktree with
 `git worktree remove .nova-factory/<TICKET>`. If git refuses because something is
 uncommitted there, leave it and report it. Never delete the branch.
+
+With `factory.auto_merge` off (the default) the thread is done here.
+
+**Auto-merge** — only when `factory.auto_merge` is `true`, the forge is `github` or
+`gitlab`, and the merge-request step returned a PR / MR link. Launch one more subagent:
+
+| # | Step | Instructions | Model key | Extra input | Ends with |
+|---|---|---|---|---|---|
+| 5 | merge | `novaspec/agents/nova-factory-gate.md` | `models.nova-wrap` | PR / MR link, branch, forge, `Head: <the commit you noted>` | `RESULT: ok` (merged) or `needs-human` (left open) |
+
+Its prompt is the one above without the worktree lines: it works only through the forge.
+
+- **One merge at a time.** Never run two merge steps at once, whatever `max_parallel`
+  says: each merge changes the base branch the next one is checked against. Other
+  threads keep planning, coding and reviewing meanwhile.
+- **`needs-human` here doesn't park the thread.** The work is finished and the PR / MR is
+  open: report it as "open, not merged" with the gate's reason. No `.parked.md`.
+- Don't retry a merge the gate declined, and never merge yourself.
+- Running `/nova-factory <TICKET>` again for a ticket whose PR / MR is open and not
+  merged runs only this step.
 
 ### 5. Park a thread (`needs-human`)
 
@@ -201,6 +229,8 @@ uncommitted there, leave it and report it. Never delete the branch.
 |---|---|---|---|
 | PROJ-41 | ✓ ready for review | merge request | <link> |
 | PROJ-42 | ⏸ needs a person | plan | 2 open questions |
+| PROJ-43 | ✓ merged into <base> | merge | <link> |
+| PROJ-44 | ✓ open, not merged | merge request | <link> — checks failed |
 
 ### Needs a person
 - PROJ-42 (plan): <reason / questions>
@@ -213,12 +243,17 @@ uncommitted there, leave it and report it. Never delete the branch.
 Nothing was merged or deployed. Every PR / MR waits for a human review.
 ```
 
+The PROJ-43 and PROJ-44 rows only exist with `factory.auto_merge: true`. In that case
+replace the last line with: `Merged into <base>: <N>. Still open for a person: <M>. Nothing
+was deployed.`
+
 ## Rules
 
 - Don't write specs, code or reviews yourself, and don't fix an agent's output.
 - Never answer an agent's doubt and never turn a `✗` or a `needs-human` into a pass.
 - Never touch the main checkout: no checkout, stash, pull, commit or edit there.
 - Never merge, approve, deploy, tag, force-push, push to the base branch or delete a branch.
+  With `factory.auto_merge: true` the merge gate merges; you still don't.
 - The factory doesn't write `context/decisions/`, `context/services/` or `context/gotchas/`.
   Memory is a person's call: the merger lists candidates, `/nova-wrap` writes them.
 - One ticket's failure never stops the others.

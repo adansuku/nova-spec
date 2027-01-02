@@ -151,10 +151,11 @@ Optional. Only [`/nova-factory`](../flow/nova-factory.md) reads it; the interact
 
 | Key | Default | Effect |
 |---|---|---|
-| `factory.max_parallel` | `3` | Tickets in flight at once. Anything that isn't an integer ≥ 1 falls back to the default. |
+| `factory.max_parallel` | `3` | Threads (tickets) in flight at once. Anything that isn't an integer ≥ 1 falls back to the default. `max_threads` is read as another name for this key. |
 | `factory.setup` | `""` | Command run once inside each new worktree, before the first agent (e.g. `npm ci`). A fresh worktree has no gitignored files, so no installed dependencies. If it fails, the thread is parked. |
 | `factory.fix_rounds` | `1` | How many times the coder may fix a change the reviewer rejected, each followed by a new review. `0` parks the thread at the first rejection. Anything that isn't an integer ≥ 0 falls back to the default. |
 | `factory.max_tasks` | `8` | The biggest plan the factory takes. A ticket whose plan needs more tasks is parked for a person instead of being built. Anything that isn't an integer ≥ 1 falls back to the default. |
+| `factory.auto_merge` | `false` | `true` lets the factory merge each PR / MR into `branch.base` after it is open, through the forge, when its checks pass and the forge allows it. Anything other than `true` is `false`. See [Auto-merge](../flow/nova-factory.md#auto-merge). |
 
 ## `models:` {#models}
 

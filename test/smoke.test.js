@@ -578,7 +578,7 @@ test('nova-factory command and its agents are shipped and consistent', () => {
   assert.ok(manifest.files['novaspec/commands/nova-factory.md'], 'command tracked');
 
   const agents = [...new Set(command.match(/novaspec\/agents\/[a-z-]+\.md/g))];
-  assert.strictEqual(agents.length, 4, 'four steps: plan, code, review, merge request');
+  assert.strictEqual(agents.length, 5, 'plan, code, review, merge request, and the optional merge');
   for (const rel of agents) {
     assert.ok(fs.existsSync(path.join(PACKAGE_ROOT, rel)), `${rel} exists`);
     assert.ok(manifest.files[rel], `${rel} tracked`);
@@ -617,7 +617,7 @@ test('factory/models config is optional, validated and survives render', () => {
   assert.deepStrictEqual(normalizeConfig(plainParsed), plain, 'round-trip without the sections');
 
   // Defaults when the section is missing or wrong
-  assert.deepStrictEqual(normalizeFactory(undefined), { max_parallel: 3, setup: '', fix_rounds: 1, max_tasks: 8 });
+  assert.deepStrictEqual(normalizeFactory(undefined), { max_parallel: 3, setup: '', fix_rounds: 1, max_tasks: 8, auto_merge: false });
   assert.strictEqual(normalizeFactory({ max_parallel: 0 }).max_parallel, 3);
   assert.strictEqual(normalizeFactory({ max_parallel: 'many' }).max_parallel, 3);
   assert.strictEqual(normalizeFactory({ max_parallel: '5' }).max_parallel, 5);
@@ -627,19 +627,56 @@ test('factory/models config is optional, validated and survives render', () => {
   assert.strictEqual(normalizeFactory({ fix_rounds: '3' }).fix_rounds, 3);
   assert.strictEqual(normalizeFactory({ max_tasks: 0 }).max_tasks, 8);
   assert.strictEqual(normalizeFactory({ max_tasks: 12 }).max_tasks, 12);
+  assert.strictEqual(normalizeFactory({ max_threads: 6 }).max_parallel, 6, 'max_threads is another name for max_parallel');
+  assert.strictEqual(normalizeFactory({ max_threads: 6, max_parallel: 2 }).max_parallel, 2, 'max_parallel wins');
+  // Merging is on only when the file says `true`
+  for (const value of [undefined, null, false, 'yes', 1, 'on', '']) {
+    assert.strictEqual(normalizeFactory({ auto_merge: value }).auto_merge, false, `auto_merge ${JSON.stringify(value)} is off`);
+  }
+  assert.strictEqual(normalizeFactory({ auto_merge: true }).auto_merge, true);
+  assert.strictEqual(normalizeFactory({ auto_merge: 'true' }).auto_merge, true);
   assert.strictEqual(normalizeModels({ 'nova-plan': ' opus ', default: 7 })['nova-plan'], 'opus');
   assert.strictEqual(normalizeModels({ default: 7 }).default, '', 'non-string model is ignored');
 
   // A team that uses it keeps its values through render → parse → normalize
   const used = normalizeConfig({
-    factory: { max_parallel: 5, setup: 'npm ci', fix_rounds: 2, max_tasks: 5 },
+    factory: { max_parallel: 5, setup: 'npm ci', fix_rounds: 2, max_tasks: 5, auto_merge: true },
     models: { 'nova-plan': 'opus', 'nova-build': 'sonnet', 'nova-spec': 'opus' },
   });
   const usedParsed = yaml.load(renderConfig(used));
-  assert.deepStrictEqual(usedParsed.factory, { max_parallel: 5, setup: 'npm ci', fix_rounds: 2, max_tasks: 5 });
+  assert.deepStrictEqual(usedParsed.factory, { max_parallel: 5, setup: 'npm ci', fix_rounds: 2, max_tasks: 5, auto_merge: true });
   assert.strictEqual(usedParsed.models['nova-build'], 'sonnet');
   assert.strictEqual(usedParsed.models['nova-spec'], 'opus', 'keys the factory does not read are kept');
   assert.deepStrictEqual(normalizeConfig(usedParsed), used, 'round-trip with the sections');
+});
+
+// Auto-merge is opt-in and the agent that merges can't talk itself past the forge
+test('factory auto-merge is off by default and its gate only merges what was reviewed', () => {
+  const read = (rel) => fs.readFileSync(path.join(__dirname, '..', 'novaspec', rel), 'utf8');
+  const command = read('commands/nova-factory.md');
+  const gate = read('agents/nova-factory-gate.md');
+  const merger = read('agents/nova-factory-merger.md');
+
+  // The shipped example leaves it off, and commented out
+  const example = read('config.example.yml');
+  assert.ok(example.includes('#   auto_merge: false'));
+  assert.ok(!yaml.load(example).factory, 'no factory section is active in the example');
+
+  // The orchestrator only launches the gate when the key is on, one at a time
+  assert.ok(command.includes('factory.auto_merge'));
+  assert.ok(command.includes('novaspec/agents/nova-factory-gate.md'));
+  assert.ok(/only when `factory\.auto_merge` is `true`/.test(command));
+  assert.ok(command.includes('One merge at a time'));
+  assert.ok(command.includes('Default `false`'));
+
+  // The gate: same commit as reviewed, green checks, no bypass, MCP only
+  for (const needle of ['Head', 'Nothing changed since the review', 'No conflicts', 'pipeline is green',
+    'never use an admin or bypass option', 'Never approve', 'nova-github', 'nova-gitlab', 'RESULT: needs-human']) {
+    assert.ok(gate.includes(needle), `gate: ${needle}`);
+  }
+  // The merger still never merges, with or without auto-merge
+  assert.ok(merger.includes('you still never merge'));
+  assert.ok(merger.includes('Never merge, approve, deploy'));
 });
 
 // The legacy → MCP migration re-renders the file: it must not drop a factory section

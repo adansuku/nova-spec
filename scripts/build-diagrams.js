@@ -275,7 +275,7 @@ const factory = {
     'in the work tracker through its MCP server and classifies them. The orchestrator spreads them over a pool of threads, one per ticket. ' +
     'Each thread goes through the nova-spec flow that already existed, from nova-start to nova-wrap, with one agent per step. ' +
     'If the review rejects the change, the coder fixes it while fix rounds are left. A thread ends ready, with its pull or merge request open, ' +
-    'or parked for a person. No agent merges: you read the report and decide.',
+    'or parked for a person. By default no agent merges: you read the report and decide. With factory.auto_merge on, a merge gate merges it into the base branch when its checks pass.',
   lanes: [
     { y: 60, h: 140, label: '01 / You, your work tracker and GitHub or GitLab' },
     { y: 220, h: 140, label: '02 / The /nova-factory command · new' },
@@ -341,7 +341,7 @@ const factory = {
 
     card('you', 1, 1, 'Work list', 'PROJ-41; "a task"; …');
     card('cloud', 2, 1, 'Work tracker', 'Jira, Linear, Trello…');
-    card('cloud', 5, 1, 'PR / MR open', 'no agent merges it');
+    card('cloud', 5, 1, 'PR / MR open', 'you merge, or auto_merge');
     card('you', 6, 1, 'You review it', 'merge or discard');
     card('agent', 1, 2, 'Reads the list', 'tickets and loose tasks');
     card('policy', 2, 2, 'Checks', 'exist, not in progress');
